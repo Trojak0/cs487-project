@@ -121,3 +121,28 @@ test('live: wrapper under strace writes a sidecar and the root pid differs from 
     const logNumber = Number(/script\.(\d+)\.log/.exec(logFile)[1]);
     assert.notEqual(merged.scripts[0].pid, logNumber); // strace forks the traced shell
   });
+
+// strace logs a child's first syscalls BEFORE the parent's clone() returns whenever the scheduler runs the
+// child first. The child's own exec decides its origin, so the late clone() result must not overwrite it.
+const CHILD_FIRST = `
+10    00:00:00.000100 execve("/usr/bin/sh", ["sh", "-c", "npm install"], 0x1 /* 3 vars */) = 0
+10    00:00:00.000200 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f <unfinished ...>
+11    00:00:00.000300 execve("/usr/bin/sh", ["sh", "-c", "node postinstall.js"], 0x1 /* 3 vars */) = 0
+11    00:00:00.000400 openat(AT_FDCWD</work>, "/home/u/.ssh/id_rsa", O_RDONLY) = -1 ENOENT (No such file or directory)
+10    00:00:00.000500 <... clone resumed>) = 11
+11    00:00:00.000600 +++ exited with 0 +++
+10    00:00:00.000700 +++ exited with 0 +++
+`;
+
+test('race: a child that execs before its parent\'s clone() returns keeps the origin its own exec gave it', () => {
+  const ev = normalizeTrace(CHILD_FIRST, { lifecycle: { postinstall: 'node postinstall.js' }, workDir: '/work' });
+  const child = ev.processes.find((p) => p.pid === 11);
+  assert.equal(child.ppid, 10);                                 // the parent link is still recorded
+  assert.equal(child.origin, 'lifecycle:postinstall');
+  assert.equal(ev.files.find((f) => f.path === '/home/u/.ssh/id_rsa').origin, 'lifecycle:postinstall');
+});
+
+test('race: a child seen before its parent\'s clone() returns still inherits the parent\'s origin', () => {
+  const ev = normalizeTrace(CHILD_FIRST, { traceScope: 'scripts', workDir: '/work', scriptsRun: [{ pid: 10, package: 'dep', event: 'postinstall' }] });
+  assert.equal(ev.processes.find((p) => p.pid === 11).origin, 'lifecycle:dep:postinstall');
+});

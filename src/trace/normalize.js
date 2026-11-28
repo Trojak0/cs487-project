@@ -193,7 +193,7 @@ export function normalizeTrace(rawText, ctx = {}) {
   const ownerOf = (pid) => threadOwner.get(pid) ?? pid;
   const ensureProc = (pid, t) => {
     if (!procs.has(pid)) {
-      procs.set(pid, { pid, ppid: null, origin: rootOrigin.get(pid) ?? defaultOrigin, exe: null, argv: null, startMs: t, exitMs: null, exitCode: null, signal: null });
+      procs.set(pid, { pid, ppid: null, origin: rootOrigin.get(pid) ?? defaultOrigin, originSet: rootOrigin.has(pid), exe: null, argv: null, startMs: t, exitMs: null, exitCode: null, signal: null });
     }
     return procs.get(pid);
   };
@@ -244,7 +244,12 @@ export function normalizeTrace(rawText, ctx = {}) {
         stats.threadsFolded++;
       } else {
         const child = ensureProc(ret.num, ev.t);
-        if (child.ppid === null) { child.ppid = owner; child.origin = proc.origin; }
+        if (child.ppid === null) {
+          child.ppid = owner;
+          // Inherit the parent's origin, unless the child already earned its own. strace can log the child's
+          // exec BEFORE the parent's clone() returns; that exec must not be overwritten by this late result.
+          if (!child.originSet) child.origin = proc.origin;
+        }
         child.startMs = Math.min(child.startMs, ev.t);
       }
       continue;
@@ -258,6 +263,7 @@ export function normalizeTrace(rawText, ctx = {}) {
       const argv = proc.argv;
       if (!scriptsOnly && argv && SHELLS.has(path.basename(proc.exe ?? '')) && argv[1] === '-c' && scripts.has(argv[2])) {
         proc.origin = `lifecycle:${scripts.get(argv[2])}`;
+        proc.originSet = true;
       }
       continue;
     }
@@ -322,7 +328,7 @@ export function normalizeTrace(rawText, ctx = {}) {
 
   return {
     source: ctx.source ?? 'install',
-    processes: [...procs.values()].sort((a, b) => a.startMs - b.startMs),
+    processes: [...procs.values()].map(({ originSet, ...p }) => p).sort((a, b) => a.startMs - b.startMs),
     files: finish(files),
     network: finish(network),
     stats,
