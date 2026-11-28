@@ -1,0 +1,8 @@
+{
+  "name": "taster-evil-dep",
+  "version": "1.0.0",
+  "description": "Harmless simulation: the dependency whose postinstall behaves like malware. See postinstall.js.",
+  "main": "index.js",
+  "scripts": { "postinstall": "node postinstall.js" },
+  "license": "MIT"
+}
