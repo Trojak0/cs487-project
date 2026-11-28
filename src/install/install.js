@@ -8,6 +8,8 @@
 // `npm install` silently skips the very scripts we want to observe. --dangerously-allow-all-scripts
 // bypasses that policy for the package AND its dependencies. Normally a discouraged flag; here it is
 // the whole point, because the sandbox is the safety boundary and not npm's approval list.
+// --foreground-scripts makes npm print each script's output (it hides it unless the script fails),
+// so what a postinstall says lands in the result's output as evidence.
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,7 +85,7 @@ export async function installPackage(request) {
   let error;
   try {
     exec = await run({
-      command: `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --no-audit --no-fund --no-update-notifier`,
+      command: `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts --no-audit --no-fund --no-update-notifier`,
       workingDirectory: installDir,
       filesystem: {
         readwritePaths: [workDir],
