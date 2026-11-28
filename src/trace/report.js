@@ -1,0 +1,77 @@
+// Renders an Evidence record as a short text report a person can read.
+// Hides benign categories by default so what is left is what deserves attention.
+
+const HIDDEN = new Set(['runtime', 'system-config', 'lookup']);
+const MAX_LINES = 40;
+
+const fmtMs = (ms) => `+${(ms / 1000).toFixed(3)}s`;
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+function processTree(procs) {
+  const byParent = new Map();
+  const known = new Set(procs.map((p) => p.pid));
+  for (const p of procs) {
+    const key = p.ppid !== null && known.has(p.ppid) ? p.ppid : null;
+    if (!byParent.has(key)) byParent.set(key, []);
+    byParent.get(key).push(p);
+  }
+  const lines = [];
+  const walk = (parent, depth) => {
+    for (const p of byParent.get(parent) ?? []) {
+      const cmd = p.argv ? p.argv.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ') : (p.exe ?? '(unknown)');
+      const tag = p.origin === 'npm' ? '' : `  [${p.origin}]`;
+      const status = p.signal ? `killed ${p.signal}` : `exit ${p.exitCode ?? '?'}`;
+      lines.push(`${'  '.repeat(depth)}${p.pid} ${clip(cmd, 80)}  (${status})${tag}`);
+      walk(p.pid, depth + 1);
+    }
+  };
+  walk(null, 1);
+  return lines;
+}
+
+const fileLine = (f) => {
+  const target = f.to ? ` -> ${f.to}` : '';
+  const result = f.ok ? '' : `  FAILED ${f.errno ?? ''}`;
+  const times = f.count > 1 ? `  x${f.count}` : '';
+  return `${f.op.padEnd(7)} ${f.path}${target}${result}${times}`;
+};
+
+const netLine = (n) => {
+  const dest = n.path ?? (n.address ? `${n.address}${n.port ? `:${n.port}` : ''}` : '');
+  const result = n.ok ? '' : `  FAILED ${n.errno ?? ''}`;
+  const times = n.count > 1 ? `  x${n.count}` : '';
+  return `${n.kind.padEnd(7)} ${n.family ?? ''} ${dest}${result}${times}`.replace(/\s+$/, '');
+};
+
+/** @param {ReturnType<import('./normalize.js').normalizeTrace>} ev */
+export function renderReport(ev) {
+  const out = [];
+  const lifecycleFiles = ev.files.filter((f) => f.origin.startsWith('lifecycle'));
+  const lifecycleNet = ev.network.filter((n) => n.origin.startsWith('lifecycle') && n.kind !== 'socket');
+  const npmFiles = ev.files.filter((f) => !f.origin.startsWith('lifecycle'));
+
+  out.push(`BEHAVIOR REPORT (${ev.source})`);
+  out.push('');
+  out.push('Processes');
+  out.push(...processTree(ev.processes));
+
+  const shown = lifecycleFiles.filter((f) => !HIDDEN.has(f.category) && f.op !== 'stat');
+  const probes = lifecycleFiles.filter((f) => !HIDDEN.has(f.category) && f.op === 'stat');
+  out.push('', `Install-script file activity (${shown.length} events, benign library/config reads hidden)`);
+  for (const f of shown.slice(0, MAX_LINES)) out.push(`  ${f.category.padEnd(8)} ${fileLine(f)}`);
+  if (shown.length > MAX_LINES) out.push(`  ... ${shown.length - MAX_LINES} more`);
+  if (probes.length) {
+    out.push(`  existence probes (stat/access): ${probes.length}`);
+    for (const f of probes.slice(0, 10)) out.push(`    ${f.category.padEnd(8)} ${f.path}${f.ok ? '' : '  (not found)'}`);
+    if (probes.length > 10) out.push(`    ... ${probes.length - 10} more`);
+  }
+
+  out.push('', `Install-script network activity (${lifecycleNet.length} events)`);
+  for (const n of lifecycleNet.slice(0, MAX_LINES)) out.push(`  ${netLine(n)}`);
+
+  const byCat = {};
+  for (const f of npmFiles) byCat[f.category] = (byCat[f.category] ?? 0) + f.count;
+  out.push('', `npm's own file activity (baseline): ${Object.entries(byCat).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
+  out.push(`trace health: ${ev.stats.rawLines} lines, ${ev.stats.unparsedLines} unparsed, ${ev.stats.threadsFolded} threads folded, ${ev.stats.execFailures} failed execs`);
+  return out.join('\n');
+}

@@ -2,10 +2,12 @@
 //   npm run demo:install                  (traced)
 //   npm run demo:install -- --no-trace    (untraced, to compare timing)
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeTrace } from '../trace/normalize.js';
+import { renderReport } from '../trace/report.js';
 import { installPackage } from './install.js';
 
 const trace = !process.argv.includes('--no-trace');
@@ -21,15 +23,17 @@ const result = await installPackage({ source: { kind: 'tarball', path: join(pack
 console.log(JSON.stringify(result, null, 2));
 
 if (result.trace) {
-  const lines = readFileSync(result.trace, 'utf8').split('\n').filter(Boolean);
-  const count = (re) => lines.filter((l) => re.test(l)).length;
-  console.log(`\n--- trace summary (${result.trace}) ---`);
-  console.log(`lines: ${lines.length}  execve: ${count(/execve\(/)}  connect: ${count(/connect\(/)}  openat: ${count(/openat\(/)}`);
-  // The process tree: every program that was started, in order, with its pid.
-  console.log('\nprocesses started (pid, time, command):');
-  for (const l of lines.filter((l) => /execve\(/.test(l) && !/ENOENT/.test(l))) {
-    const m = l.match(/^(\d+)\s+(\S+)\s+execve\(("[^"]*"), (\[[^\]]*\])/);
-    if (m) console.log(`  ${m[1].padStart(5)}  ${m[2]}  ${m[3]} ${m[4].slice(0, 90)}`);
-  }
+  // Stage 6: turn the raw strace log into structured evidence, then render it for a human.
+  const workDir = dirname(result.installDir);
+  const evidence = normalizeTrace(readFileSync(result.trace, 'utf8'), {
+    lifecycle: result.lifecycle,
+    workDir,
+    installDir: result.installDir,
+    nodePrefix: dirname(dirname(process.execPath)),
+    source: 'install',
+  });
+  console.log(`\n${renderReport(evidence)}`);
+  writeFileSync(join(workDir, 'evidence.json'), JSON.stringify(evidence, null, 2));
+  console.log(`\nfull evidence: ${join(workDir, 'evidence.json')}`);
 }
 process.exit(result.error ? 1 : 0);
