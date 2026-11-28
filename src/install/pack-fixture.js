@@ -5,7 +5,7 @@
 // temporary copy of the fixture and let `npm pack` carry them inside the tarball (bundleDependencies).
 // That keeps installs fully offline: no registry needed.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -22,7 +22,23 @@ export function packFixture(fixtureDir, destDir) {
     mkdirSync(join(staging, 'node_modules'), { recursive: true });
     for (const name of readdirSync(bundled)) cpSync(join(bundled, name), join(staging, 'node_modules', name), { recursive: true });
   }
-  // `npm pack` only builds the tarball; the package's scripts are NOT run here.
-  const tgzName = execFileSync('npm', ['pack', staging, '--pack-destination', destDir, '--silent'], { encoding: 'utf8' }).trim();
+  stripPackTimeHooks(staging);
+  // `npm pack <dir>` runs the package's prepack/prepare/postpack scripts. We saw all three fire
+  // (test/pack-fixture.test.js), and `--ignore-scripts` only stops prepack and postpack: `prepare` still
+  // ran on npm 10.9.9. This function is also how real malware directories become tarballs, and that must
+  // never execute code on the host. So we remove those hooks from the staging copy AND pass the flag.
+  const tgzName = execFileSync('npm', ['pack', staging, '--ignore-scripts', '--pack-destination', destDir, '--silent'], { encoding: 'utf8' }).trim();
   return join(destDir, tgzName);
+}
+
+// Pack-time hooks only matter when building a tarball from a directory (or installing from git). They are
+// not part of the install-time scripts (preinstall/install/postinstall) that TASTER exists to trace, so
+// those stay untouched.
+const PACK_TIME_HOOKS = ['prepack', 'prepare', 'postpack', 'prepublish', 'prepublishOnly', 'publish', 'postpublish'];
+function stripPackTimeHooks(dir) {
+  const file = join(dir, 'package.json');
+  const pkg = JSON.parse(readFileSync(file, 'utf8'));
+  if (!pkg.scripts) return;
+  for (const hook of PACK_TIME_HOOKS) delete pkg.scripts[hook];
+  writeFileSync(file, JSON.stringify(pkg, null, 2));
 }
