@@ -16,11 +16,14 @@ export const TRACE_GROUPS = [
 
 /**
  * Wrap `command` so that strace runs it and writes the trace to `traceFile`.
- * @param {{ traceFile: string, command: string }} opts
+ * @param {{ traceFile: string, command: string, seccompBpf?: boolean }} opts
+ *   seccompBpf: ask the kernel to stop the workload only on the syscalls we trace, instead of on every
+ *   syscall. Same evidence, far less overhead. Off by default until proven inside the sandbox.
  * @returns {string} a shell command line
  */
-export function buildStraceCommand({ traceFile, command }) {
+export function buildStraceCommand({ traceFile, command, seccompBpf = false }) {
   const flags = [
+    ...(seccompBpf ? ['--seccomp-bpf'] : []), // must come with -f
     '-f',                                   // follow child processes (sh -c, node postinstall.js ...)
     '-tt',                                  // microsecond timestamps
     '-y',                                   // show the path / address behind each file descriptor

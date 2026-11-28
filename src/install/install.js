@@ -52,7 +52,7 @@ function listInstalledPackages(installDir) {
  * @returns {Promise<InstallResult>}
  */
 export async function installPackage(request) {
-  const { source, timeoutMs = DEFAULT_TIMEOUT_MS, trace = true } = request;
+  const { source, timeoutMs = DEFAULT_TIMEOUT_MS, trace = true, seccompBpf = false } = request;
 
   if (source.kind === 'registry') {
     throw new Error('registry installs need the egress proxy, which is not built yet; use a tarball source');
@@ -86,7 +86,7 @@ export async function installPackage(request) {
   const npmCommand = `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts --no-audit --no-fund --no-update-notifier`;
   // When tracing, strace becomes the sandbox's command and npm runs underneath it, so every
   // process npm spawns (including lifecycle scripts) is recorded.
-  const command = trace ? buildStraceCommand({ traceFile, command: npmCommand }) : npmCommand;
+  const command = trace ? buildStraceCommand({ traceFile, command: npmCommand, seccompBpf }) : npmCommand;
 
   const started = Date.now();
   let exec;

@@ -143,6 +143,11 @@ test('buildStraceCommand has the agreed shape', () => {
   assert.match(cmd, /^strace -f -tt -y -s 256 -e trace=%process,%file,%network -o "\/t\/x\.log" -- echo hi$/);
 });
 
+test('buildStraceCommand: seccompBpf adds the flag in front of -f', () => {
+  const cmd = buildStraceCommand({ traceFile: '/t/x.log', command: 'echo hi', seccompBpf: true });
+  assert.match(cmd, /^strace --seccomp-bpf -f -tt /);
+});
+
 // Live test against a real strace, skipped where strace or ptrace is unavailable.
 const hasStrace = spawnSync('strace', ['-V']).status === 0;
 test('live: real strace output round-trips through the normalizer', { skip: !hasStrace && 'strace not installed' }, (t) => {
