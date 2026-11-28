@@ -1,6 +1,6 @@
 # TASTER status
 
-**As of 2026-11-27 (night).** Deadline 2026-12-02. Read `CLAUDE.md` first for how we work. This file is the part that changes: update it whenever a chunk lands.
+**As of 2026-11-28 (just after midnight).** Deadline 2026-12-02. Read `CLAUDE.md` first for how we work. This file is the part that changes: update it whenever a chunk lands.
 
 ## Where things stand
 
@@ -17,11 +17,11 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 | 4 Test-program generation + exercise run | Not started | |
 | 7 Claims vs observed | Not started | needs 3 and a traced exercise run |
 | 8 Learned judge + confidence (Jev) | Not started | must return the `Verdict` shape |
-| Evaluation harness + dataset | Not started | |
+| Evaluation harness + dataset | **In progress (Petr + Claude).** Sample draw and fetcher done, verified on the VM (30 of 30 fetched). Runner, report and the benign half are not built. | `src/eval/select.js`, `src/eval/fetch.js`, `datasets/malicious-draw.json` |
 | Egress proxy (registry installs) | Not started | |
 | CLI / TUI, README polish, architecture diagram, demo | Not started | |
 
-**Verified on real hardware:** the three demos, `bench:trace` and the live tests, on Petr's Ubuntu 24.04 ARM64 VM (UTM). Expected results: `demo:install` SAFE, `demo:hostile` MALICIOUS, `demo:dep-hostile` MALICIOUS. **Not yet recorded:** a run on Adam's Windows/WSL2 setup. If something differs there, that is useful information, so say so.
+**Verified on real hardware:** the three demos, `bench:trace`, the live tests and the sample fetcher (30 of 30 real Datadog samples, no failures), on Petr's Ubuntu 24.04 ARM64 VM (UTM, Node 24, npm 11.19.1). Expected results: `demo:install` SAFE, `demo:hostile` MALICIOUS, `demo:dep-hostile` MALICIOUS. **Not yet recorded:** a run on Adam's Windows/WSL2 setup. If something differs there, that is useful information, so say so.
 
 ## The next chunks
 
@@ -55,10 +55,29 @@ Why this chunk: it is independent of everything in flight, it consumes only `Ins
 **Order of work:** (1) a short design note, `docs/design-claims.md`, for Petr to approve; (2) code in small steps; (3) tests with canned LLM responses (never a live API call in `npm test`); (4) walk Petr through it.
 
 ### Chunk B: Evaluation harness. *Petr, in parallel.*
-A manifest of samples (name, version, sha256, label; hashes only, per README), a runner that installs each through `installPackage()` and judges it, and a report with detection rate and false-positive rate, with the rules verdict as baseline. Lives under `src/eval/` and `datasets/`. First decision: where real malicious samples come from (researched before use; handled only inside the sandbox). Benign samples can be fetched with `npm pack` on a host. It will also settle two open calibration questions (below).
+
+**Done and verified on the VM:**
+- **Source of malicious samples: the Datadog dataset** (`DataDog/malicious-software-packages-dataset`, Apache-2.0, human-triaged, 26,715 npm samples). Researched before use; OpenSSF `malicious-packages` is the second label source (OSV `MAL-` IDs); Backstabber's Knife Collection needs an academic access request, so we do not depend on it.
+- **`src/eval/select.js`** draws a reproducible sample from the dataset's file *listing* (no sample contents read): seed `taster-eval-2026-11`, pinned to dataset commit `72c723be547033c558244520524b117c8d71663b`, 24 `malicious_intent` + 6 `compromised_lib`, one per package name. Output: `datasets/malicious-draw.json` (names, versions, git blob ids).
+- **`src/eval/fetch.js`** turns each draw row into a tarball: reads the encrypted ZIP from a pinned metadata-only clone, refuses unsafe paths, symlinks and oversize archives, extracts into a hash-named scratch directory, packs with `packDirectory()`. Every failure is recorded and the run continues. Records the ZIP and tarball sha256, whether the package declares an install-time script, and whether the inferred name matches `package.json`.
+
+**Not built yet (next, in this order):**
+1. **Runner:** for each tarball, `installPackage()` then `normalizeTrace()` then `judge()`; save a small result record (verdict, rule names), count errors and timeouts as their own outcome. This is the first piece that executes real malware (inside the sandbox only), so design and walk through it first.
+2. **Benign half:** about 30 popular npm packages via `npm pack` on the host (scripts do not run).
+3. **Report:** detection and false-positive rates and a confusion matrix, split by subtype **and by whether the package declares an install script** (see weaknesses), listing misses and false positives by name. The misses are the data for Jev's judge.
+
+**VM setup for the fetcher:** `unzip` is required (`sudo apt install unzip`). Make the pinned clone once:
+```
+mkdir -p ~/ddpin && cd ~/ddpin && git init -q . && git remote add origin https://github.com/DataDog/malicious-software-packages-dataset
+GIT_LFS_SKIP_SMUDGE=1 git fetch --depth 1 --filter=blob:none origin 72c723be547033c558244520524b117c8d71663b
+git update-ref HEAD FETCH_HEAD
+```
+Then `npm run eval:fetch -- --dataset=$HOME/ddpin --out=$HOME/taster-eval`. The clone holds only the file listing (about 5 MB); each sample ZIP is downloaded on demand.
+
+It will also settle two open calibration questions (below).
 
 ### Later
-Stage 4 (agent writes a test program, run it traced as `source: 'exercise'`), stage 7 (compare `Claims` to `Evidence`), the learned judge, the egress proxy for registry installs, then the Week 6 attacks, then CLI/TUI and the demo.
+The evaluation runner, benign half and report (Chunk B, above), stage 4 (agent writes a test program, run it traced as `source: 'exercise'`), stage 7 (compare `Claims` to `Evidence`), the learned judge, the egress proxy for registry installs, then the Week 6 attacks, then CLI/TUI and the demo.
 
 ## Known weaknesses (the attack-week list)
 
@@ -73,6 +92,10 @@ Each is real, understood and either planned for Week 6 or waiting on data. Do no
 | **`traceScope: 'all'`** attributes only the top package's scripts by text matching. | The default scripts-only mode does not have this problem. The verdict adds a note when the trace is wider. |
 | **`/home` is visible inside the sandbox** (the nvm install is mounted read-only); `inheritDefaultEnvironment: true` passes MXC's default environment. | Hardening to check: mount node under a neutral path; confirm what the environment contains. |
 | **Prompt injection** through package text into the agent (stage 3). | Expected Week 6 attack. |
+| **Install-stage detection cannot see packages with no install script.** 13 of the 30 drawn malicious samples declare no `preinstall`/`install`/`postinstall`; they attack when `require()`d. | Not a bug, it is stage 4's job (the exercise run). The report must split detection by "declares an install script", or the rules will look worse than they are. |
+| **Campaigns spread across names cluster in the draw.** "One sample per name" cannot see that three differently named drawn samples share one Next.js template with the same extra `auto.js` file (from the file listing only; `auto.js` was not opened). | Known limit of the draw. Consider de-duplicating by content hash or file-list fingerprint before scaling the sample up. |
+| **Dataset selection bias.** Datadog says most entries were found with its GuardDog (static) rules, so our malicious sample is biased toward what static scanners flag. | State it in the writeup. Prefer a second label source (OSV `MAL-`) and, later, samples from another source. |
+| **Real samples touch the host during fetch.** `unzip` and `npm pack` run on the host (VM) to build tarballs. Nothing executes sample code (checked paths, no symlinks, size cap, pack-time hooks stripped), but we trust `unzip` and `npm`. | Accepted for now; do it on the VM only. Harden if the sample grows or comes from a less curated source. |
 
 ## Open calibration questions (answer with data, not opinion)
 
@@ -88,6 +111,9 @@ Each is real, understood and either planned for Week 6 or waiting on data. Do no
 - **Scripts-only tracing is the default.** `strace` on all of npm cost 4.7-7.7x; filming only the scripts costs about 1.3x and sees everything we care about. `--seccomp-bpf` gives identical evidence, faster.
 - **Script identity comes from npm itself** (`npm_package_name`, `npm_lifecycle_event`, recorded by the script-shell wrapper), not from matching script text.
 - **Detection of DNS keys on payload shape, not port 53.**
+- **Sample draw is seeded, sorted and one-per-name.** Hand-picking would let us choose samples we expect to catch; per-name drawing keeps one campaign from filling the sample. The seed and dataset commit are in the output.
+- **Pack-time hooks are stripped before packing.** `npm pack <dir>` runs `prepack`/`prepare`/`postpack`; on npm 10.9.9 `--ignore-scripts` still let `prepare` run. The fetcher turns real malware directories into tarballs, so those hooks are removed from the staging copy as well. Install-time scripts, the thing we trace, are untouched. Tests pass on npm 10.9.9 and 11.19.1; whether 11 would be safe without the stripping is untested.
+- **A fetch failure is recorded, not fatal.** One broken sample must not hide the others, and the failures are a number we report.
 - **Linux first**: Ubuntu 24.04 (WSL2 and an ARM64 VM) is the trusted environment.
 
 ## Quick verification checklist
@@ -97,4 +123,6 @@ npm test                  # all green; live tests skip themselves without strace
 npm run demo:install      # VERDICT: SAFE, no findings
 npm run demo:hostile      # VERDICT: MALICIOUS (CRED_ACCESS, PERSISTENCE_WRITE, EXFIL_PATTERN, NETWORK_OUT, DNS_LOOKUP, SPAWN_RECON)
 npm run demo:dep-hostile  # the same findings, attributed to lifecycle:taster-evil-dep:postinstall
+# evaluation data (needs unzip and the pinned dataset clone described under Chunk B):
+npm run eval:fetch -- --dataset=$HOME/ddpin --out=$HOME/taster-eval   # expect 30 of 30 ok, 0 failed
 ```

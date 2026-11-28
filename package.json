@@ -14,7 +14,9 @@
     "demo:dep-hostile": "node src/install/demo.js --fixture=dep-hostile-top",
     "probe:ptrace": "node src/sandbox/ptrace-probe.js",
     "test": "node --test test/*.test.js",
-    "bench:trace": "node src/bench/trace-overhead.js"
+    "bench:trace": "node src/bench/trace-overhead.js",
+    "eval:select": "node src/eval/select.js",
+    "eval:fetch": "node src/eval/fetch.js"
   },
   "dependencies": {
     "@microsoft/mxc-sdk": "^1.0.1"
