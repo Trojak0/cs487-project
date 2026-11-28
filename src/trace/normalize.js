@@ -75,6 +75,33 @@ const SYSTEM_CONFIG = [
   '/etc/selinux', '/selinux', // libselinux probing, done by coreutils like `id`
 ];
 
+// ---- behavior tags ----------------------------------------------------------------------------
+// Path-based flags the judge cares about. They apply wherever the path is, even inside the scratch
+// directory: the sandbox redirects HOME there, so a probe of ~/.ssh/id_rsa lands in 'scratch' but is
+// still an attempt to steal a credential.
+const CREDENTIAL_PATHS = [
+  /(^|\/)\.ssh(\/|$)/, /(^|\/)\.aws(\/|$)/, /(^|\/)\.gnupg(\/|$)/, /(^|\/)\.kube(\/|$)/,
+  /(^|\/)\.docker\/config\.json$/, /(^|\/)\.npmrc$/, /(^|\/)\.netrc$/, /(^|\/)\.git-credentials$/,
+  /(^|\/)\.env(\.[\w.-]+)?$/, /(^|\/)\.config\/(gcloud|gh|doctl)(\/|$)/,
+  /^\/etc\/(shadow|gshadow|sudoers)/, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/,
+  /\/(Login Data|Cookies|logins\.json|key[34]\.db)$/, /(^|\/)\.(bash|zsh)_history$/,
+];
+const PERSISTENCE_PATHS = [
+  /(^|\/)\.(bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv)$/, /^\/etc\/(profile|rc\.local|crontab)/,
+  /^\/etc\/(cron|profile|init|systemd|rc)[\w.-]*(\/|$)/, /(^|\/)\.config\/(autostart|systemd)(\/|$)/,
+  /(^|\/)authorized_keys$/, /(^|\/)Library\/LaunchAgents(\/|$)/, /^\/var\/spool\/cron/,
+];
+const WRITE_OPS = new Set(['write', 'rename', 'symlink', 'link', 'chmod', 'mkdir']);
+
+/** @returns {string[]} zero or more of 'credentials', 'persistence' */
+export function tagsFor(op, ...paths) {
+  const tags = [];
+  const ps = paths.filter(Boolean);
+  if (ps.some((p) => CREDENTIAL_PATHS.some((re) => re.test(p)))) tags.push('credentials');
+  if (WRITE_OPS.has(op) && ps.some((p) => PERSISTENCE_PATHS.some((re) => re.test(p)))) tags.push('persistence');
+  return tags;
+}
+
 const under = (p, dir) => p === dir || p.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
 
 /** @returns {FileCategory} */
@@ -153,8 +180,9 @@ export function normalizeTrace(rawText, ctx = {}) {
     const key = [proc.origin, entry.op, entry.path, entry.to ?? '', entry.ok, entry.errno ?? ''].join('\u0000');
     let f = files.get(key);
     if (!f) {
+      const tags = tagsFor(entry.op, entry.path, entry.to);
       f = { origin: proc.origin, op: entry.op, path: entry.path, ...(entry.to ? { to: entry.to } : {}),
-        category, ok: entry.ok, ...(entry.errno ? { errno: entry.errno } : {}), count: 0, pids: new Set(), firstMs: t };
+        category, ...(tags.length ? { tags } : {}), ok: entry.ok, ...(entry.errno ? { errno: entry.errno } : {}), count: 0, pids: new Set(), firstMs: t };
       files.set(key, f);
     }
     f.count++;

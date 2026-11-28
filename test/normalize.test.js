@@ -109,6 +109,22 @@ test('repeated events are deduplicated with a count; failures are kept', () => {
   assert.equal(probes[0].errno, 'ENOENT');
   assert.equal(probes[0].origin, 'lifecycle:postinstall');
   assert.equal(probes[0].category, 'other');
+  assert.deepEqual(probes[0].tags, ['credentials']);
+});
+
+test('tags: credential reads and persistence writes are flagged wherever the path lives', () => {
+  const trace = `
+1  00:00:00.1 execve("/usr/bin/sh", ["sh", "-c", "node x.js"], 0x1 /* 1 vars */) = 0
+1  00:00:00.2 openat(AT_FDCWD</w>, "/w/home/.aws/credentials", O_RDONLY) = -1 ENOENT (No such file or directory)
+1  00:00:00.3 openat(AT_FDCWD</w>, "/w/home/.bashrc", O_WRONLY|O_APPEND|O_CREAT, 0666) = 3</w/home/.bashrc>
+1  00:00:00.4 openat(AT_FDCWD</w>, "/w/home/.bashrc", O_RDONLY) = 3</w/home/.bashrc>
+`;
+  const ev = normalizeTrace(trace, { lifecycle: { postinstall: 'node x.js' }, workDir: '/w' });
+  const get = (op, p) => ev.files.find((f) => f.op === op && f.path === p);
+  assert.equal(get('read', '/w/home/.aws/credentials').category, 'scratch'); // HOME is redirected into scratch
+  assert.deepEqual(get('read', '/w/home/.aws/credentials').tags, ['credentials']);
+  assert.deepEqual(get('write', '/w/home/.bashrc').tags, ['persistence']);
+  assert.equal(get('read', '/w/home/.bashrc').tags, undefined); // reading a startup file is not persistence
 });
 
 test('network connect is recorded; EINPROGRESS counts as an attempt in progress', () => {

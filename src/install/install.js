@@ -11,11 +11,12 @@
 // --foreground-scripts makes npm print each script's output (it hides it unless the script fails),
 // so what a postinstall says lands in the result's output as evidence.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { getPlatformSupport, run } from '@microsoft/mxc-sdk/v1';
-import { buildStraceCommand } from '../trace/strace.js';
+import { mergeTraceFiles } from '../trace/merge.js';
+import { buildScriptShellWrapper, buildStraceCommand } from '../trace/strace.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 64 * 1024;
@@ -52,7 +53,7 @@ function listInstalledPackages(installDir) {
  * @returns {Promise<InstallResult>}
  */
 export async function installPackage(request) {
-  const { source, timeoutMs = DEFAULT_TIMEOUT_MS, trace = true, seccompBpf = true } = request;
+  const { source, timeoutMs = DEFAULT_TIMEOUT_MS, trace = true, seccompBpf = true, traceScope = 'scripts' } = request;
 
   if (source.kind === 'registry') {
     throw new Error('registry installs need the egress proxy, which is not built yet; use a tarball source');
@@ -83,10 +84,22 @@ export async function installPackage(request) {
   const prefix = dirname(dirname(nodeBin));
   const npmCli = join(prefix, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
 
-  const npmCommand = `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts --no-audit --no-fund --no-update-notifier`;
-  // When tracing, strace becomes the sandbox's command and npm runs underneath it, so every
-  // process npm spawns (including lifecycle scripts) is recorded.
-  const command = trace ? buildStraceCommand({ traceFile, command: npmCommand, seccompBpf }) : npmCommand;
+  const scriptsOnly = trace && traceScope === 'scripts';
+  let shellFlag = '';
+  if (scriptsOnly) {
+    // npm runs each lifecycle script as `<script-shell> -c <script>`. Hand it a wrapper that runs the
+    // script under strace, so npm itself runs at full speed and only the scripts are recorded.
+    const binDir = join(workDir, 'bin');
+    mkdirSync(binDir);
+    const wrapper = join(binDir, 'traced-sh');
+    writeFileSync(wrapper, buildScriptShellWrapper({ seccompBpf }));
+    chmodSync(wrapper, 0o755);
+    shellFlag = ` --script-shell "${wrapper}"`;
+  }
+  const npmCommand = `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts${shellFlag} --no-audit --no-fund --no-update-notifier`;
+  // traceScope 'all': strace becomes the sandbox's command and npm runs underneath it, so everything
+  // npm does is recorded. traceScope 'scripts' (default): only the lifecycle scripts are recorded.
+  const command = trace && !scriptsOnly ? buildStraceCommand({ traceFile, command: npmCommand, seccompBpf }) : npmCommand;
 
   const started = Date.now();
   let exec;
@@ -104,6 +117,7 @@ export async function installPackage(request) {
         HOME: homeDir,
         npm_config_cache: cacheDir,
         PATH: `${dirname(nodeBin)}:/usr/local/bin:/usr/bin:/bin`,
+        TASTER_TRACE_DIR: traceDir,
       },
       inheritDefaultEnvironment: true,
       timeoutMs,
@@ -126,8 +140,15 @@ export async function installPackage(request) {
 
   const scripts = manifest.scripts ?? {};
   if (!error && exec?.exitCode !== 0) error = `npm exited with code ${exec?.exitCode}`;
-  const traceWritten = trace && existsSync(traceFile);
-  if (trace && !traceWritten && !error) error = 'tracing was requested but strace produced no trace file';
+  let traceWritten = false;
+  if (scriptsOnly) {
+    // No scripts ran means an empty trace, which is a valid answer, not a failure.
+    mergeTraceFiles(traceDir, traceFile);
+    traceWritten = true;
+  } else if (trace) {
+    traceWritten = existsSync(traceFile);
+    if (!traceWritten && !error) error = 'tracing was requested but strace produced no trace file';
+  }
 
   return {
     package: pkg,

@@ -15,6 +15,8 @@
  * @property {PackageSource} source
  * @property {number} [timeoutMs]   Kill the install after this long. Default 120000.
  * @property {boolean} [trace]      Record the install with strace. Default true.
+ * @property {'scripts'|'all'} [traceScope]  'scripts' (default) records only install scripts, at near-native npm speed.
+ *           'all' records everything npm does too (slower, catches npm-side behavior such as tar extraction).
  * @property {boolean} [seccompBpf] Use strace --seccomp-bpf (about 1.65x faster, same evidence). Default true.
  */
 

@@ -1,7 +1,7 @@
 // Benchmark: how much does tracing slow an install down?
 //   npm run bench:trace               (5 runs per mode)
 //   npm run bench:trace -- --runs=10
-// Modes: untraced, strace, strace --seccomp-bpf. Reports min and median wall time per mode.
+// Modes: untraced, full trace (plain and --seccomp-bpf), scripts-only trace. Reports min and median wall time per mode.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,8 +16,9 @@ const tgz = join(packDir, execFileSync('npm', ['pack', fixture, '--pack-destinat
 
 const modes = [
   { name: 'untraced', opts: { trace: false } },
-  { name: 'strace', opts: { trace: true, seccompBpf: false } },
-  { name: 'strace --seccomp-bpf', opts: { trace: true, seccompBpf: true } },
+  { name: 'all, strace', opts: { trace: true, traceScope: 'all', seccompBpf: false } },
+  { name: 'all, seccomp-bpf', opts: { trace: true, traceScope: 'all', seccompBpf: true } },
+  { name: 'scripts only (default)', opts: { trace: true, traceScope: 'scripts', seccompBpf: true } },
 ];
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];

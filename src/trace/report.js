@@ -33,7 +33,8 @@ const fileLine = (f) => {
   const target = f.to ? ` -> ${f.to}` : '';
   const result = f.ok ? '' : `  FAILED ${f.errno ?? ''}`;
   const times = f.count > 1 ? `  x${f.count}` : '';
-  return `${f.op.padEnd(7)} ${f.path}${target}${result}${times}`;
+  const tags = f.tags ? `  [${f.tags.join(', ')}]` : '';
+  return `${f.op.padEnd(7)} ${f.path}${target}${result}${times}${tags}`;
 };
 
 const netLine = (n) => {
@@ -54,6 +55,15 @@ export function renderReport(ev) {
   out.push('');
   out.push('Processes');
   out.push(...processTree(ev.processes));
+
+  const credentials = lifecycleFiles.filter((f) => f.tags?.includes('credentials'));
+  const persistence = lifecycleFiles.filter((f) => f.tags?.includes('persistence'));
+  const outbound = lifecycleNet.filter((n) => n.kind === 'connect' && n.family !== 'AF_UNIX');
+  out.push('', 'Flags (install-script behavior)');
+  out.push(`  credential-file access:  ${credentials.length ? `${credentials.reduce((a, f) => a + f.count, 0)} attempts, ${credentials.filter((f) => f.ok).length} succeeded` : 'none'}`);
+  out.push(`  persistence writes:      ${persistence.length ? persistence.map((f) => f.path).join(', ') : 'none'}`);
+  out.push(`  outbound connections:    ${outbound.length ? outbound.map((n) => `${n.address}:${n.port}${n.ok ? '' : ' (failed)'}`).join(', ') : 'none'}`);
+  out.push(`  processes spawned:       ${ev.processes.filter((p) => p.origin.startsWith('lifecycle')).length}`);
 
   const shown = lifecycleFiles.filter((f) => !HIDDEN.has(f.category) && f.op !== 'stat');
   const probes = lifecycleFiles.filter((f) => !HIDDEN.has(f.category) && f.op === 'stat');

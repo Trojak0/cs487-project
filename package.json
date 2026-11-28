@@ -10,6 +10,7 @@
   "scripts": {
     "check": "node src/sandbox/hello.js",
     "demo:install": "node src/install/demo.js",
+    "demo:hostile": "node src/install/demo.js --fixture=hostile-pkg",
     "probe:ptrace": "node src/sandbox/ptrace-probe.js",
     "test": "node --test test/*.test.js",
     "bench:trace": "node src/bench/trace-overhead.js"
