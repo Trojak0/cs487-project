@@ -93,6 +93,8 @@ npm run demo:install      # harmless package: expect verdict SAFE
 npm run demo:hostile      # simulated malicious package: expect MALICIOUS
 npm run demo:dep-hostile  # clean package, hostile dependency: expect MALICIOUS
 npm run bench:trace       # tracing overhead
+npm run eval:select       # redraw the malicious sample list (needs a dataset clone; see docs/STATUS.md)
+npm run eval:fetch        # turn the drawn samples into tarballs (extract + pack only, never installs)
 ```
 
 The demos print the install result, a behavior report and a verdict, and write `evidence.json` and `verdict.json` into the scratch directory they print.
@@ -102,6 +104,7 @@ The demos print the install result, a behavior report and a verdict, and write `
 - Real malicious packages run **only inside the sandbox**, only through `installPackage()`. Never `npm install` a sample on a host machine. `npm pack` (download without running scripts) is fine for fetching.
 - Do not add network egress to the sandbox without discussing it. Today it is fully denied.
 - Do not weaken the sandbox to make a test pass.
+- Dataset ZIPs (the Datadog malicious samples) are extracted only by `src/eval/fetch.js`, only into a scratch directory, only on the VM, and never by a script that executes anything. Do not clone the full dataset or extract a sample by hand outside that flow.
 
 ## Starting a new session
 
