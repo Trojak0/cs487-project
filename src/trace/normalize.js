@@ -307,7 +307,7 @@ export function normalizeTrace(rawText, ctx = {}) {
       // otherwise whatever this socket was connect()ed to.
       const dest = parseSockaddr(name === 'sendto' ? args[4] : destOf(args[1], name));
       const resolver = dest?.address ? `${dest.address}${dest.port ? `:${dest.port}` : ''}` : (connected.get(`${owner}:${Number.parseInt(args[0], 10)}`) ?? null);
-      for (const payload of sendPayloads(name, args)) {
+      for (const payload of sendPayloads(name, args, ret.num)) {
         const q = decodeDnsQuery(payload);
         if (q) addDns(proc, ev.t, q, resolver, ret.num >= 0);
       }

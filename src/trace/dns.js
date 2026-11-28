@@ -54,24 +54,31 @@ export function decodeDnsQuery(bytes) {
 }
 
 /**
- * The payload bytes carried by one send-family syscall, decoded from strace's text.
- * sendto/send: the second argument. sendmsg/sendmmsg: every iov_base inside the message structure(s).
+ * The payloads carried by one send-family syscall, decoded from strace's text. One entry per message.
+ * sendto/send: the second argument. sendmsg: the message's buffers joined (a query may be split across them).
+ * sendmmsg: one entry per message in the batch. The return value is how many were actually sent, and the
+ * rest were not (glibc re-sends them separately), so only those are returned; on failure nothing was
+ * sent but the attempt is kept, so every message is returned.
  * @param {string} name  syscall name
  * @param {string[]} args  split arguments
+ * @param {number} [result]  the syscall's return value, if known
  * @returns {string[]}
  */
-export function sendPayloads(name, args) {
+export function sendPayloads(name, args, result = Infinity) {
   if (name === 'send' || name === 'sendto') {
     const p = decodeString(args[1]);
     return p === null ? [] : [p];
   }
-  if (name === 'sendmsg' || name === 'sendmmsg') {
-    const out = [];
-    for (const m of (args[1] ?? '').matchAll(/iov_base=("(?:[^"\\]|\\.)*")/g)) {
-      const p = decodeString(m[1]);
-      if (p !== null) out.push(p);
-    }
-    return out;
+  if (name === 'sendmsg') return [joinBuffers(args[1])];
+  if (name === 'sendmmsg') {
+    const messages = (args[1] ?? '').split('{msg_hdr=').slice(1);
+    return (result >= 0 ? messages.slice(0, result) : messages).map(joinBuffers);
   }
   return [];
+}
+
+function joinBuffers(text) {
+  let out = '';
+  for (const m of (text ?? '').matchAll(/iov_base=("(?:[^"\\]|\\.)*")/g)) out += decodeString(m[1]) ?? '';
+  return out;
 }

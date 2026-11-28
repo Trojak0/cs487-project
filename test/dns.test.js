@@ -69,8 +69,9 @@ test('normalizer: DNS names are recorded with origin, resolver and counts', () =
   assert.equal(ev.stats.unparsedLines, 0);
   const byType = Object.fromEntries(ev.dns.map((d) => [d.qtype, d]));
   assert.equal(byType.A.name, 'exfil.taster.invalid');
+  // sendmmsg carried A+AAAA but returned 1, so only the A went out; glibc re-sent the AAAA with sendto.
   assert.equal(byType.A.count, 2);
-  assert.equal(byType.AAAA.count, 2);
+  assert.equal(byType.AAAA.count, 1);
   assert.equal(byType.A.resolver, '127.0.0.53:53');   // learned from connect(), the sends carry no address
   assert.equal(byType.A.origin, 'lifecycle:evil-dep:postinstall');
   assert.equal(byType.A.ok, true);
@@ -80,6 +81,20 @@ test('report: the dns lookups flag shows the name, one line per name with its re
   const report = renderReport(normalizeTrace(DNS_TRACE, CTX));
   assert.match(report, /dns lookups:\s+exfil\.taster\.invalid \(A, AAAA\)/);
   assert.match(report, /A\s+exfil\.taster\.invalid\s+via 127\.0\.0\.53:53\s+x2/);
+});
+
+test('sendmmsg: only as many messages as the return value says were sent are counted', () => {
+  const mm = splitArgs(`21<socket:[1]>, [{msg_hdr={msg_name=NULL, msg_iov=[{iov_base=${A_QUERY}, iov_len=49}], msg_iovlen=1}, msg_len=49}, {msg_hdr={msg_name=NULL, msg_iov=[{iov_base=${AAAA_QUERY}, iov_len=49}], msg_iovlen=1}}], 2, MSG_NOSIGNAL`);
+  assert.deepEqual(sendPayloads('sendmmsg', mm, 1).map((p) => decodeDnsQuery(p).qtype), ['A']);
+  assert.deepEqual(sendPayloads('sendmmsg', mm, 2).map((p) => decodeDnsQuery(p).qtype), ['A', 'AAAA']);
+  assert.equal(sendPayloads('sendmmsg', mm, -1).length, 2); // failed: nothing sent, but the attempt is kept
+});
+
+test('sendmsg: a query split across buffers is reassembled', () => {
+  const q = decodeString(A_QUERY);
+  const cut = (b) => b.replace(/[\\"]/g, (c) => `\\${c}`);
+  const msg = splitArgs(`5<socket:[1]>, {msg_name=NULL, msg_iov=[{iov_base="${cut(q.slice(0, 14))}", iov_len=14}, {iov_base="${cut(q.slice(14))}", iov_len=${q.length - 14}}], msg_iovlen=2}, 0`);
+  assert.equal(decodeDnsQuery(sendPayloads('sendmsg', msg)[0]).name, 'exfil.taster.invalid');
 });
 
 test('a failed send is still recorded, marked failed', () => {
