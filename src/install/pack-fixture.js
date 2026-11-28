@@ -22,10 +22,27 @@ export function packFixture(fixtureDir, destDir) {
     mkdirSync(join(staging, 'node_modules'), { recursive: true });
     for (const name of readdirSync(bundled)) cpSync(join(bundled, name), join(staging, 'node_modules', name), { recursive: true });
   }
+  return packStaged(staging, destDir);
+}
+
+/**
+ * Pack a package directory that is NOT one of our fixtures (a real sample). Unlike packFixture it does
+ * no bundled/ handling: a sample may contain a folder with that name, and it is just a folder.
+ * @param {string} dir      the package directory (the one holding package.json)
+ * @param {string} destDir  where to put the .tgz
+ * @returns {string} absolute path of the tarball
+ */
+export function packDirectory(dir, destDir) {
+  const staging = mkdtempSync(join(tmpdir(), 'taster-pack-'));
+  cpSync(dir, staging, { recursive: true });
+  return packStaged(staging, destDir);
+}
+
+function packStaged(staging, destDir) {
   stripPackTimeHooks(staging);
   // `npm pack <dir>` runs the package's prepack/prepare/postpack scripts. We saw all three fire
   // (test/pack-fixture.test.js), and `--ignore-scripts` only stops prepack and postpack: `prepare` still
-  // ran on npm 10.9.9. This function is also how real malware directories become tarballs, and that must
+  // ran on npm 10.9.9. This is also how real malware directories become tarballs, and that must
   // never execute code on the host. So we remove those hooks from the staging copy AND pass the flag.
   const tgzName = execFileSync('npm', ['pack', staging, '--ignore-scripts', '--pack-destination', destDir, '--silent'], { encoding: 'utf8' }).trim();
   return join(destDir, tgzName);
