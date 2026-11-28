@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeTrace } from '../trace/normalize.js';
 import { renderReport } from '../trace/report.js';
+import { judge, renderVerdict } from '../verdict/verdict.js';
 import { installPackage } from './install.js';
 import { packFixture } from './pack-fixture.js';
 
@@ -37,6 +38,9 @@ if (result.trace) {
     source: 'install',
   });
   console.log(`\n${renderReport(evidence)}`);
+  const verdict = judge(evidence);
+  console.log(`\n${renderVerdict(verdict)}`);
+  writeFileSync(join(workDir, 'verdict.json'), JSON.stringify(verdict, null, 2));
   writeFileSync(join(workDir, 'evidence.json'), JSON.stringify(evidence, null, 2));
   console.log(`\nfull evidence: ${join(workDir, 'evidence.json')}`);
 }

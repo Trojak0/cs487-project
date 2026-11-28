@@ -363,6 +363,7 @@ export function normalizeTrace(rawText, ctx = {}) {
 
   return {
     source: ctx.source ?? 'install',
+    traceScope: ctx.traceScope ?? null, // how the trace was collected; the verdict says so when it limits what we can see
     processes: [...procs.values()].map(({ originSet, ...p }) => p).sort((a, b) => a.startMs - b.startMs),
     files: finish(files),
     network: finish(network),
