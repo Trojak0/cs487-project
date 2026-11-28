@@ -1,0 +1,10 @@
+{
+  "name": "taster-hello-pkg",
+  "version": "1.0.0",
+  "description": "Harmless fixture: has a postinstall script so we can verify install-time scripts run and are captured.",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  },
+  "license": "MIT"
+}

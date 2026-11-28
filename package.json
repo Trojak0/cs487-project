@@ -8,7 +8,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "check": "node src/sandbox/hello.js"
+    "check": "node src/sandbox/hello.js",
+    "demo:install": "node src/install/demo.js"
   },
   "dependencies": {
     "@microsoft/mxc-sdk": "^1.0.1"
