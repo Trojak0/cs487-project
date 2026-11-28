@@ -1,0 +1,10 @@
+{
+  "name": "taster-clean-top",
+  "version": "1.0.0",
+  "description": "Looks clean: no install scripts of its own. The hostile behavior lives in its bundled dependency (the event-stream pattern). Harmless simulation for testing TASTER.",
+  "main": "index.js",
+  "files": ["index.js"],
+  "dependencies": { "taster-evil-dep": "1.0.0" },
+  "bundleDependencies": ["taster-evil-dep"],
+  "license": "MIT"
+}

@@ -157,7 +157,13 @@ const sorted = (set) => [...set].sort((a, b) => a - b);
 /**
  * @param {string} rawText   the strace log
  * @param {Object} [ctx]
- * @param {Object} [ctx.lifecycle]   { preinstall, install, postinstall } script text from package.json
+ * @param {Object} [ctx.lifecycle]   { preinstall, install, postinstall } script text from package.json.
+ *   Only used to find script boundaries when ctx.traceScope is not 'scripts'; it covers the top package only.
+ * @param {'scripts'|'all'} [ctx.traceScope]  'scripts': the trace holds ONLY install scripts, so every process
+ *   is a script process by construction and anything we cannot name is 'lifecycle:unknown', never 'npm'.
+ * @param {Array<{pid:number,package:string|null,event:string|null}>} [ctx.scriptsRun]
+ *   Root process of each script that ran, with the package and event npm reported (any package in the
+ *   tree, dependencies included). Gives origin 'lifecycle:<package>:<event>'.
  * @param {string} [ctx.workDir]     scratch directory (category 'scratch')
  * @param {string} [ctx.installDir]  directory holding node_modules (category 'package')
  * @param {string} [ctx.nodePrefix]  node install prefix (category 'runtime')
@@ -167,6 +173,15 @@ export function normalizeTrace(rawText, ctx = {}) {
   const { events, stats: parseStats } = parseTrace(rawText);
   const scripts = new Map(); // script text -> lifecycle name
   for (const [name, text] of Object.entries(ctx.lifecycle ?? {})) if (text) scripts.set(text, name);
+
+  // Scripts-only traces: npm itself told us who ran each script (see buildScriptShellWrapper), which also
+  // covers dependencies. Text matching above only knows the top package's scripts, so it is not used here.
+  const scriptsOnly = ctx.traceScope === 'scripts';
+  const defaultOrigin = scriptsOnly ? 'lifecycle:unknown' : 'npm';
+  const rootOrigin = new Map();
+  for (const sr of ctx.scriptsRun ?? []) {
+    rootOrigin.set(sr.pid, sr.package && sr.event ? `lifecycle:${sr.package}:${sr.event}` : 'lifecycle:unknown');
+  }
 
   const procs = new Map();
   const threadOwner = new Map();
@@ -178,7 +193,7 @@ export function normalizeTrace(rawText, ctx = {}) {
   const ownerOf = (pid) => threadOwner.get(pid) ?? pid;
   const ensureProc = (pid, t) => {
     if (!procs.has(pid)) {
-      procs.set(pid, { pid, ppid: null, origin: 'npm', exe: null, argv: null, startMs: t, exitMs: null, exitCode: null, signal: null });
+      procs.set(pid, { pid, ppid: null, origin: rootOrigin.get(pid) ?? defaultOrigin, originSet: rootOrigin.has(pid), exe: null, argv: null, startMs: t, exitMs: null, exitCode: null, signal: null });
     }
     return procs.get(pid);
   };
@@ -229,7 +244,12 @@ export function normalizeTrace(rawText, ctx = {}) {
         stats.threadsFolded++;
       } else {
         const child = ensureProc(ret.num, ev.t);
-        if (child.ppid === null) { child.ppid = owner; child.origin = proc.origin; }
+        if (child.ppid === null) {
+          child.ppid = owner;
+          // Inherit the parent's origin, unless the child already earned its own. strace can log the child's
+          // exec BEFORE the parent's clone() returns; that exec must not be overwritten by this late result.
+          if (!child.originSet) child.origin = proc.origin;
+        }
         child.startMs = Math.min(child.startMs, ev.t);
       }
       continue;
@@ -241,8 +261,9 @@ export function normalizeTrace(rawText, ctx = {}) {
       proc.exe = decodeString(args[argIdx]);
       proc.argv = parseArgv(args[argIdx + 1]);
       const argv = proc.argv;
-      if (argv && SHELLS.has(path.basename(proc.exe ?? '')) && argv[1] === '-c' && scripts.has(argv[2])) {
+      if (!scriptsOnly && argv && SHELLS.has(path.basename(proc.exe ?? '')) && argv[1] === '-c' && scripts.has(argv[2])) {
         proc.origin = `lifecycle:${scripts.get(argv[2])}`;
+        proc.originSet = true;
       }
       continue;
     }
@@ -307,7 +328,7 @@ export function normalizeTrace(rawText, ctx = {}) {
 
   return {
     source: ctx.source ?? 'install',
-    processes: [...procs.values()].sort((a, b) => a.startMs - b.startMs),
+    processes: [...procs.values()].map(({ originSet, ...p }) => p).sort((a, b) => a.startMs - b.startMs),
     files: finish(files),
     network: finish(network),
     stats,
