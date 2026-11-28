@@ -226,7 +226,9 @@ export function normalizeTrace(rawText, ctx = {}) {
     const key = [proc.origin, entry.kind, entry.family, entry.protocol ?? '', entry.address ?? '', entry.port ?? '', entry.path ?? '', entry.ok, entry.errno ?? ''].join('\u0000');
     let n = network.get(key);
     if (!n) {
-      n = { origin: proc.origin, ...entry, count: 0, pids: new Set(), firstMs: t };
+      // Leave out keys with no value (errno when nothing failed): they would vanish in JSON and make a saved
+      // Evidence differ from a fresh one.
+      n = { origin: proc.origin, ...Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined)), count: 0, pids: new Set(), firstMs: t };
       network.set(key, n);
     }
     n.count++;
