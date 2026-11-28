@@ -14,6 +14,7 @@
  * @typedef {Object} InstallRequest
  * @property {PackageSource} source
  * @property {number} [timeoutMs]   Kill the install after this long. Default 120000.
+ * @property {boolean} [trace]      Record the install with strace. Default true.
  */
 
 /**
@@ -39,7 +40,8 @@
  * @property {{ stdout: string, stderr: string }} output   Truncated to 64 KB each.
  * @property {string[]} warnings          Sandbox warnings reported by MXC.
  * @property {Array} network              Connection attempts. Always empty for now (network is fully denied).
- * @property {string|null} trace          Path to the raw install-time trace. null until the tracer exists.
+ * @property {string|null} trace          Path to the raw strace log (process, file and network syscalls),
+ *           or null when tracing was off. Stage 6 (normalize) turns it into structured evidence.
  * @property {string} [error]             Set when the install or the sandbox itself failed.
  */
 

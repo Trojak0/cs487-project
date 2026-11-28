@@ -11,10 +11,11 @@
 // --foreground-scripts makes npm print each script's output (it hides it unless the script fails),
 // so what a postinstall says lands in the result's output as evidence.
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { getPlatformSupport, run } from '@microsoft/mxc-sdk/v1';
+import { buildStraceCommand } from '../trace/strace.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 64 * 1024;
@@ -51,7 +52,7 @@ function listInstalledPackages(installDir) {
  * @returns {Promise<InstallResult>}
  */
 export async function installPackage(request) {
-  const { source, timeoutMs = DEFAULT_TIMEOUT_MS } = request;
+  const { source, timeoutMs = DEFAULT_TIMEOUT_MS, trace = true } = request;
 
   if (source.kind === 'registry') {
     throw new Error('registry installs need the egress proxy, which is not built yet; use a tarball source');
@@ -67,7 +68,9 @@ export async function installPackage(request) {
   const homeDir = join(workDir, 'home');
   const cacheDir = join(workDir, 'cache');
   const inputDir = join(workDir, 'input');
-  for (const d of [installDir, homeDir, cacheDir, inputDir]) mkdirSync(d);
+  const traceDir = join(workDir, 'trace');
+  for (const d of [installDir, homeDir, cacheDir, inputDir, traceDir]) mkdirSync(d);
+  const traceFile = join(traceDir, 'strace.log');
 
   // Copy the tarball in so the sandbox only needs access to the scratch directory.
   const tarballPath = join(inputDir, basename(source.path));
@@ -80,12 +83,17 @@ export async function installPackage(request) {
   const prefix = dirname(dirname(nodeBin));
   const npmCli = join(prefix, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
 
+  const npmCommand = `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts --no-audit --no-fund --no-update-notifier`;
+  // When tracing, strace becomes the sandbox's command and npm runs underneath it, so every
+  // process npm spawns (including lifecycle scripts) is recorded.
+  const command = trace ? buildStraceCommand({ traceFile, command: npmCommand }) : npmCommand;
+
   const started = Date.now();
   let exec;
   let error;
   try {
     exec = await run({
-      command: `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts --no-audit --no-fund --no-update-notifier`,
+      command,
       workingDirectory: installDir,
       filesystem: {
         readwritePaths: [workDir],
@@ -118,6 +126,8 @@ export async function installPackage(request) {
 
   const scripts = manifest.scripts ?? {};
   if (!error && exec?.exitCode !== 0) error = `npm exited with code ${exec?.exitCode}`;
+  const traceWritten = trace && existsSync(traceFile);
+  if (trace && !traceWritten && !error) error = 'tracing was requested but strace produced no trace file';
 
   return {
     package: pkg,
@@ -133,7 +143,7 @@ export async function installPackage(request) {
     output: { stdout: truncate(exec?.stdout ?? ''), stderr: truncate(exec?.stderr ?? '') },
     warnings: exec?.warnings ?? [],
     network: [],
-    trace: null,
+    trace: traceWritten ? traceFile : null,
     ...(error ? { error } : {}),
   };
 }
