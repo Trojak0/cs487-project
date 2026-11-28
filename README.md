@@ -53,6 +53,30 @@ npm run check       # prints "hello from inside MXC"
 ```
 If it fails, the error message names the missing requirement.
 
+#### Ubuntu 24.04 (native or VM): allow bubblewrap to use user namespaces
+
+Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor. Without an exception, `npm run check` fails with:
+
+```
+bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted
+```
+
+Fix it with a narrow profile that only applies to `bwrap` (it persists across reboots):
+```bash
+sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/bwrap>
+}
+EOF
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+WSL2 runs Microsoft's kernel and normally does not need this.
+
 ## Notes
 - WSL: clone into the Linux filesystem (`~/`), not `/mnt/c/`.
 - API keys go in `.env` (copy `.env.example`). Never commit `.env`.
