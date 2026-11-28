@@ -173,3 +173,29 @@ test('fetchAll reads ZIPs from a dataset clone at the pinned commit and summariz
   assert.ok(existsSync(join(out, 'fetched.json')));
   assert.throws(() => fetchAll({ ...draw, datasetCommit: 'f'.repeat(40) }, { dataset: repo, out }), /pinned to/);
 });
+
+test('a package/ directory buried under a deep temp path (macOS /var/folders/...) is still found', () => {
+  // Real dataset layout: var/folders/<2>/<id>/T/tmp<x>/package/package.json, so package/ sits 7 levels down.
+  const deep = 'var/folders/rs/52vst_5924nc0zz5ccww9tl80000gp/T/tmpabc';
+  const r = run([[`${deep}/package/package.json`, PKG(), 'file'], [`${deep}/package/index.js`, '1', 'file'], [`${deep}/package_info-good-pkg-1.0.0.json`, '{}', 'file']]);
+  assert.equal(r.status, 'ok', r.reason);
+});
+
+test('fetching the same sample twice into the same scratch directory works (reruns must not hang or mix files)', () => {
+  const workDir = scratch();
+  const first = run(GOOD, { workDir });
+  const second = run(GOOD, { workDir });
+  assert.equal(first.status, 'ok', first.reason);
+  assert.equal(second.status, 'ok', second.reason);
+  assert.equal(second.zipSha256, first.zipSha256);
+});
+
+test('a rerun does not leak files from an earlier extraction into the new tarball', () => {
+  const workDir = scratch();
+  run([...GOOD, ['tmp/tmpabc/good-pkg/package/stale.js', 'old', 'file']], { workDir });
+  const second = run(GOOD, { workDir });
+  assert.equal(second.status, 'ok', second.reason);
+  const files = execFileSync('tar', ['-tzf', second.tarball], { encoding: 'utf8' });
+  assert.doesNotMatch(files, /stale\.js/);
+  assert.match(files, /index\.js/);
+});

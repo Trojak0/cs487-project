@@ -10,14 +10,16 @@
 // themselves a number we report.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { packDirectory } from '../install/pack-fixture.js';
 
 export const ZIP_PASSWORD = 'infected'; // the dataset's published password; it stops antivirus, it is not a secret
 export const MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024; // zip-bomb guard
-const MAX_SEARCH_DEPTH = 6;
+// Real samples keep package/ under the temp path of whoever built the dataset, e.g.
+// var/folders/rs/<id>/T/tmp<x>/package (7 levels). 16 is generous but still bounded; a miss says so.
+const MAX_SEARCH_DEPTH = 16;
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 // Text from a sample (paths, error messages) is attacker-controlled: no control characters, bounded length.
@@ -30,6 +32,10 @@ export function unsafeEntry(names) {
   }
   return null;
 }
+
+// The tool's own error line (stderr) is more useful than "Command failed: ...".
+const firstLine = (e) => String(e.stderr || e.message).split('\n').find((l) => l.trim()) ?? 'unknown error';
+const QUIET = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] };
 
 class Fail extends Error {
   constructor(stage, reason) {
@@ -79,7 +85,7 @@ export function fetchSample(row, { readZip, workDir, maxBytes = MAX_UNCOMPRESSED
     try {
       zip = readZip(row);
     } catch (e) {
-      throw new Fail('read-zip', e.message);
+      throw new Fail('read-zip', firstLine(e));
     }
     mkdirSync(sampleDir, { recursive: true });
     const zipFile = join(sampleDir, 'sample.zip');
@@ -89,26 +95,29 @@ export function fetchSample(row, { readZip, workDir, maxBytes = MAX_UNCOMPRESSED
     let names;
     let total;
     try {
-      names = execFileSync('unzip', ['-Z1', zipFile], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter(Boolean);
-      const t = /(\d+) files?, (\d+) bytes uncompressed/.exec(execFileSync('unzip', ['-Zt', zipFile], { encoding: 'utf8' }));
+      names = execFileSync('unzip', ['-Z1', zipFile], { ...QUIET, maxBuffer: 1 << 26 }).split('\n').filter(Boolean);
+      const t = /(\d+) files?, (\d+) bytes uncompressed/.exec(execFileSync('unzip', ['-Zt', zipFile], QUIET));
       total = t ? Number(t[2]) : Infinity;
     } catch (e) {
-      throw new Fail('list-zip', e.message.split('\n')[0]);
+      throw new Fail('list-zip', firstLine(e));
     }
     const bad = unsafeEntry(names);
     if (bad !== null) throw new Fail('unsafe-path', `entry would escape the extraction directory: ${cleanText(bad)}`);
     if (total > maxBytes) throw new Fail('too-large', `${total} bytes uncompressed exceeds the ${maxBytes} byte cap`);
 
+    // A rerun starts clean: no files left over from an earlier extraction, and unzip never stops to ask
+    // "replace?" (it would hang waiting for a key).
     const extracted = join(sampleDir, 'extracted');
+    rmSync(extracted, { recursive: true, force: true });
     try {
-      execFileSync('unzip', ['-q', '-P', ZIP_PASSWORD, '-d', extracted, zipFile], { stdio: 'pipe' });
+      execFileSync('unzip', ['-q', '-o', '-P', ZIP_PASSWORD, '-d', extracted, zipFile], QUIET);
     } catch (e) {
-      throw new Fail('extract', String(e.stderr ?? e.message).split('\n')[0]);
+      throw new Fail('extract', firstLine(e));
     }
     if (hasSymlink(extracted)) throw new Fail('symlink', 'sample contains a symbolic link');
 
     const dirs = findPackageDirs(extracted);
-    if (dirs.length === 0) throw new Fail('no-package-dir', 'no package/ directory with a package.json');
+    if (dirs.length === 0) throw new Fail('no-package-dir', `no package/ directory with a package.json within ${MAX_SEARCH_DEPTH} levels`);
     if (dirs.length > 1) throw new Fail('ambiguous-package-dir', `${dirs.length} package/ directories`);
 
     let pkg;
@@ -119,12 +128,13 @@ export function fetchSample(row, { readZip, workDir, maxBytes = MAX_UNCOMPRESSED
     }
 
     const tgzDir = join(sampleDir, 'tarball');
+    rmSync(tgzDir, { recursive: true, force: true });
     mkdirSync(tgzDir, { recursive: true });
     let tarball;
     try {
       tarball = packDirectory(dirs[0], tgzDir);
     } catch (e) {
-      throw new Fail('pack', String(e.stderr ?? e.message).split('\n')[0]);
+      throw new Fail('pack', firstLine(e));
     }
     const s = pkg && typeof pkg.scripts === 'object' && pkg.scripts ? pkg.scripts : {};
     return {
@@ -149,7 +159,7 @@ export function fetchSample(row, { readZip, workDir, maxBytes = MAX_UNCOMPRESSED
  * @returns {object[]} one result record per sample, in draw order
  */
 export function fetchAll(draw, { dataset, out }) {
-  const git = (args, enc = 'utf8') => execFileSync('git', ['-C', dataset, ...args], { encoding: enc, maxBuffer: 1 << 29 });
+  const git = (args, enc = 'utf8') => execFileSync('git', ['-C', dataset, ...args], { encoding: enc, maxBuffer: 1 << 29, stdio: ['ignore', 'pipe', 'pipe'] });
   const head = git(['rev-parse', 'HEAD']).trim();
   if (head !== draw.datasetCommit) throw new Error(`dataset clone is at ${head.slice(0, 10)} but the draw is pinned to ${draw.datasetCommit.slice(0, 10)}`);
   mkdirSync(out, { recursive: true });
