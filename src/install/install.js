@@ -11,10 +11,12 @@
 // --foreground-scripts makes npm print each script's output (it hides it unless the script fails),
 // so what a postinstall says lands in the result's output as evidence.
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { getPlatformSupport, run } from '@microsoft/mxc-sdk/v1';
+import { mergeTraceFiles } from '../trace/merge.js';
+import { buildScriptShellWrapper, buildStraceCommand } from '../trace/strace.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 64 * 1024;
@@ -51,7 +53,7 @@ function listInstalledPackages(installDir) {
  * @returns {Promise<InstallResult>}
  */
 export async function installPackage(request) {
-  const { source, timeoutMs = DEFAULT_TIMEOUT_MS } = request;
+  const { source, timeoutMs = DEFAULT_TIMEOUT_MS, trace = true, seccompBpf = true, traceScope = 'scripts' } = request;
 
   if (source.kind === 'registry') {
     throw new Error('registry installs need the egress proxy, which is not built yet; use a tarball source');
@@ -67,7 +69,9 @@ export async function installPackage(request) {
   const homeDir = join(workDir, 'home');
   const cacheDir = join(workDir, 'cache');
   const inputDir = join(workDir, 'input');
-  for (const d of [installDir, homeDir, cacheDir, inputDir]) mkdirSync(d);
+  const traceDir = join(workDir, 'trace');
+  for (const d of [installDir, homeDir, cacheDir, inputDir, traceDir]) mkdirSync(d);
+  const traceFile = join(traceDir, 'strace.log');
 
   // Copy the tarball in so the sandbox only needs access to the scratch directory.
   const tarballPath = join(inputDir, basename(source.path));
@@ -80,12 +84,29 @@ export async function installPackage(request) {
   const prefix = dirname(dirname(nodeBin));
   const npmCli = join(prefix, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
 
+  const scriptsOnly = trace && traceScope === 'scripts';
+  let shellFlag = '';
+  if (scriptsOnly) {
+    // npm runs each lifecycle script as `<script-shell> -c <script>`. Hand it a wrapper that runs the
+    // script under strace, so npm itself runs at full speed and only the scripts are recorded.
+    const binDir = join(workDir, 'bin');
+    mkdirSync(binDir);
+    const wrapper = join(binDir, 'traced-sh');
+    writeFileSync(wrapper, buildScriptShellWrapper({ seccompBpf }));
+    chmodSync(wrapper, 0o755);
+    shellFlag = ` --script-shell "${wrapper}"`;
+  }
+  const npmCommand = `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts${shellFlag} --no-audit --no-fund --no-update-notifier`;
+  // traceScope 'all': strace becomes the sandbox's command and npm runs underneath it, so everything
+  // npm does is recorded. traceScope 'scripts' (default): only the lifecycle scripts are recorded.
+  const command = trace && !scriptsOnly ? buildStraceCommand({ traceFile, command: npmCommand, seccompBpf }) : npmCommand;
+
   const started = Date.now();
   let exec;
   let error;
   try {
     exec = await run({
-      command: `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts --no-audit --no-fund --no-update-notifier`,
+      command,
       workingDirectory: installDir,
       filesystem: {
         readwritePaths: [workDir],
@@ -96,6 +117,7 @@ export async function installPackage(request) {
         HOME: homeDir,
         npm_config_cache: cacheDir,
         PATH: `${dirname(nodeBin)}:/usr/local/bin:/usr/bin:/bin`,
+        TASTER_TRACE_DIR: traceDir,
       },
       inheritDefaultEnvironment: true,
       timeoutMs,
@@ -118,6 +140,15 @@ export async function installPackage(request) {
 
   const scripts = manifest.scripts ?? {};
   if (!error && exec?.exitCode !== 0) error = `npm exited with code ${exec?.exitCode}`;
+  let traceWritten = false;
+  if (scriptsOnly) {
+    // No scripts ran means an empty trace, which is a valid answer, not a failure.
+    mergeTraceFiles(traceDir, traceFile);
+    traceWritten = true;
+  } else if (trace) {
+    traceWritten = existsSync(traceFile);
+    if (!traceWritten && !error) error = 'tracing was requested but strace produced no trace file';
+  }
 
   return {
     package: pkg,
@@ -133,7 +164,7 @@ export async function installPackage(request) {
     output: { stdout: truncate(exec?.stdout ?? ''), stderr: truncate(exec?.stderr ?? '') },
     warnings: exec?.warnings ?? [],
     network: [],
-    trace: null,
+    trace: traceWritten ? traceFile : null,
     ...(error ? { error } : {}),
   };
 }

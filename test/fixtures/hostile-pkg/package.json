@@ -1,0 +1,10 @@
+{
+  "name": "taster-hostile-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation of a malicious package, for testing TASTER. It only ATTEMPTS typical supply-chain behavior; nothing it touches is real (see postinstall.js).",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  },
+  "license": "MIT"
+}
