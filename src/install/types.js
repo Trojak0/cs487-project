@@ -32,12 +32,21 @@
  */
 
 /**
+ * One install script that actually ran, as reported by npm itself. Unlike `lifecycle` (the top package's
+ * declared scripts), this includes scripts of dependencies, which npm also runs.
+ * `pid` is the script's root process in the trace. package/event are null if that information was lost.
+ * @typedef {{ pid: number, package: string|null, event: string|null }} ScriptRun
+ */
+
+/**
  * @typedef {Object} InstallResult
  * @property {{ name: string, version: string, sha256: string }} package
  *           What was actually installed. sha256 is of the tarball, matching how datasets/ records samples.
  * @property {string} installDir          Directory holding node_modules/ (the whole dependency tree).
  * @property {Object} manifest            The installed package's own package.json, as parsed.
- * @property {LifecycleScripts} lifecycle
+ * @property {LifecycleScripts} lifecycle   What the installed (top) package DECLARES. Dependencies' scripts are not here.
+ * @property {ScriptRun[]} scriptsRun       What actually RAN, dependencies included. Filled for traceScope 'scripts'
+ *           only; empty for 'all' or when tracing is off.
  * @property {InstalledPackage[]} installedPackages   Every package npm put on disk.
  * @property {{ exitCode: number, durationMs: number, timedOut: boolean }} run
  * @property {{ stdout: string, stderr: string }} output   Truncated to 64 KB each.

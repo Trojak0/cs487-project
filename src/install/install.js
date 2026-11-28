@@ -141,9 +141,10 @@ export async function installPackage(request) {
   const scripts = manifest.scripts ?? {};
   if (!error && exec?.exitCode !== 0) error = `npm exited with code ${exec?.exitCode}`;
   let traceWritten = false;
+  let scriptsRun = [];
   if (scriptsOnly) {
     // No scripts ran means an empty trace, which is a valid answer, not a failure.
-    mergeTraceFiles(traceDir, traceFile);
+    scriptsRun = mergeTraceFiles(traceDir, traceFile).scripts;
     traceWritten = true;
   } else if (trace) {
     traceWritten = existsSync(traceFile);
@@ -159,6 +160,7 @@ export async function installPackage(request) {
       install: scripts.install ?? null,
       postinstall: scripts.postinstall ?? null,
     },
+    scriptsRun,
     installedPackages: listInstalledPackages(installDir),
     run: { exitCode: exec?.exitCode ?? -1, durationMs, timedOut: exec?.timedOut ?? false },
     output: { stdout: truncate(exec?.stdout ?? ''), stderr: truncate(exec?.stderr ?? '') },

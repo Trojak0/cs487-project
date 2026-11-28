@@ -29,6 +29,8 @@ if (result.trace) {
   const workDir = dirname(result.installDir);
   const evidence = normalizeTrace(readFileSync(result.trace, 'utf8'), {
     lifecycle: result.lifecycle,
+    traceScope,
+    scriptsRun: result.scriptsRun,
     workDir,
     installDir: result.installDir,
     nodePrefix: dirname(dirname(process.execPath)),
