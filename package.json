@@ -9,7 +9,8 @@
   },
   "scripts": {
     "check": "node src/sandbox/hello.js",
-    "demo:install": "node src/install/demo.js"
+    "demo:install": "node src/install/demo.js",
+    "probe:ptrace": "node src/sandbox/ptrace-probe.js"
   },
   "dependencies": {
     "@microsoft/mxc-sdk": "^1.0.1"
