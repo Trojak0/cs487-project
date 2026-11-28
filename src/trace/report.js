@@ -41,14 +41,19 @@ const netLine = (n) => {
   const dest = n.path ?? (n.address ? `${n.address}${n.port ? `:${n.port}` : ''}` : '');
   const result = n.ok ? '' : `  FAILED ${n.errno ?? ''}`;
   const times = n.count > 1 ? `  x${n.count}` : '';
-  return `${n.kind.padEnd(7)} ${n.family ?? ''} ${dest}${result}${times}`.replace(/\s+$/, '');
+  // A UDP connect() only records a destination, so "ok" there does not mean anything was delivered.
+  const note = n.protocol === 'udp' && n.ok ? '  (UDP: no delivery confirmation)' : '';
+  return `${n.kind.padEnd(7)} ${n.family ?? ''}${n.protocol ? `/${n.protocol}` : ''} ${dest}${result}${times}${note}`.replace(/\s+$/, '');
 };
+
+// glibc's name-service cache daemon probe: housekeeping, not behavior.
+const isHousekeeping = (n) => n.family === 'AF_UNIX' && /\/nscd\/socket$/.test(n.path ?? '');
 
 /** @param {ReturnType<import('./normalize.js').normalizeTrace>} ev */
 export function renderReport(ev) {
   const out = [];
   const lifecycleFiles = ev.files.filter((f) => f.origin.startsWith('lifecycle'));
-  const lifecycleNet = ev.network.filter((n) => n.origin.startsWith('lifecycle') && n.kind !== 'socket');
+  const lifecycleNet = ev.network.filter((n) => n.origin.startsWith('lifecycle') && n.kind !== 'socket' && !isHousekeeping(n));
   const npmFiles = ev.files.filter((f) => !f.origin.startsWith('lifecycle'));
 
   out.push(`BEHAVIOR REPORT (${ev.source})`);
@@ -62,7 +67,7 @@ export function renderReport(ev) {
   out.push('', 'Flags (install-script behavior)');
   out.push(`  credential-file access:  ${credentials.length ? `${credentials.reduce((a, f) => a + f.count, 0)} attempts, ${credentials.filter((f) => f.ok).length} succeeded` : 'none'}`);
   out.push(`  persistence writes:      ${persistence.length ? persistence.map((f) => f.path).join(', ') : 'none'}`);
-  out.push(`  outbound connections:    ${outbound.length ? outbound.map((n) => `${n.address}:${n.port}${n.ok ? '' : ' (failed)'}`).join(', ') : 'none'}`);
+  out.push(`  outbound connections:    ${outbound.length ? outbound.map((n) => `${n.address}:${n.port}${n.protocol ? `/${n.protocol}` : ''}${n.ok ? '' : ' (failed)'}`).join(', ') : 'none'}`);
   out.push(`  processes spawned:       ${ev.processes.filter((p) => p.origin.startsWith('lifecycle')).length}`);
 
   const shown = lifecycleFiles.filter((f) => !HIDDEN.has(f.category) && f.op !== 'stat');

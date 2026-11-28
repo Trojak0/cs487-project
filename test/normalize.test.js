@@ -136,6 +136,28 @@ test('network connect is recorded; EINPROGRESS counts as an attempt in progress'
   assert.equal(c.origin, 'lifecycle:postinstall');
 });
 
+test('network entries carry the protocol from the socket annotation', () => {
+  const trace = `
+1  00:00:00.1 connect(5<TCP:[39422]>, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("9.9.9.9")}, 16) = -1 EINPROGRESS (Operation now in progress)
+1  00:00:00.2 connect(6<UDP:[41234]>, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.53")}, 16) = 0
+`;
+  const ev = normalizeTrace(trace);
+  assert.equal(ev.network.find((n) => n.port === 443).protocol, 'tcp');
+  assert.equal(ev.network.find((n) => n.port === 53).protocol, 'udp');
+});
+
+test('protocol is learned from socket() because strace labels a fresh fd <socket:[inode]>', () => {
+  const trace = `
+1  00:00:00.1 socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 7<socket:[111]>
+1  00:00:00.2 connect(7<socket:[111]>, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("10.0.0.2")}, 16) = 0
+1  00:00:00.3 socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0) = 8<socket:[112]>
+1  00:00:00.4 connect(8<socket:[112]>, {sa_family=AF_UNIX, sun_path="/run/x.sock"}, 110) = 0
+`;
+  const ev = normalizeTrace(trace);
+  assert.equal(ev.network.find((n) => n.port === 53).protocol, 'udp');
+  assert.equal(ev.network.find((n) => n.family === 'AF_UNIX' && n.kind === 'connect').protocol, undefined);
+});
+
 test('unfinished/resumed pairs are rejoined, not counted as parse failures', () => {
   const { events, stats } = parseTrace(SAMPLE);
   assert.equal(stats.unparsedLines, 0);

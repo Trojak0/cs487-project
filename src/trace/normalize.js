@@ -73,6 +73,7 @@ const SYSTEM_CONFIG = [
   '/etc/ld.so.cache', '/etc/ld.so.preload', '/etc/nsswitch.conf', '/etc/resolv.conf', '/etc/hosts',
   '/etc/host.conf', '/etc/gai.conf', '/etc/localtime', '/etc/ssl', '/etc/ca-certificates',
   '/etc/selinux', '/selinux', // libselinux probing, done by coreutils like `id`
+  '/etc/netsvc.conf', '/etc/svc.conf', // name-service probing by the resolver
 ];
 
 // ---- behavior tags ----------------------------------------------------------------------------
@@ -145,6 +146,12 @@ export function parseSockaddr(tok) {
   return out;
 }
 
+/** 'tcp' | 'udp' | null, from the socket annotation strace -y puts on the fd: `5<TCP:[...]>`. */
+function protocolOf(fdToken) {
+  const m = /^(TCP|UDP)(?:v6)?:/.exec(fdPath(fdToken) ?? '');
+  return m ? m[1].toLowerCase() : null;
+}
+
 const sorted = (set) => [...set].sort((a, b) => a - b);
 
 /**
@@ -163,6 +170,7 @@ export function normalizeTrace(rawText, ctx = {}) {
 
   const procs = new Map();
   const threadOwner = new Map();
+  const sockType = new Map(); // `${pid}:${fd}` -> 'stream' | 'dgram', from the socket() call that made the fd
   const files = new Map();
   const network = new Map();
   const stats = { ...parseStats, parsedEvents: events.length, threadsFolded: 0, execFailures: 0 };
@@ -190,7 +198,7 @@ export function normalizeTrace(rawText, ctx = {}) {
   };
 
   const addNet = (proc, t, entry) => {
-    const key = [proc.origin, entry.kind, entry.family, entry.address ?? '', entry.port ?? '', entry.path ?? '', entry.ok, entry.errno ?? ''].join('\u0000');
+    const key = [proc.origin, entry.kind, entry.family, entry.protocol ?? '', entry.address ?? '', entry.port ?? '', entry.path ?? '', entry.ok, entry.errno ?? ''].join('\u0000');
     let n = network.get(key);
     if (!n) {
       n = { origin: proc.origin, ...entry, count: 0, pids: new Set(), firstMs: t };
@@ -258,12 +266,18 @@ export function normalizeTrace(rawText, ctx = {}) {
       const errno = ok && ret.num < 0 ? undefined : (ret.errno ?? undefined);
       let entry = null;
       if (name === 'socket') {
+        if (ret.num >= 0) sockType.set(`${owner}:${ret.num}`, /SOCK_STREAM/.test(args[1]) ? 'stream' : /SOCK_DGRAM/.test(args[1]) ? 'dgram' : null);
         entry = { kind: 'socket', family: args[0], type: args[1], address: null, port: null, ok, errno };
       } else if (name === 'listen') {
         entry = { kind: 'listen', family: null, address: ret.fdAnnotation ?? fdPath(args[0]), port: null, ok, errno };
       } else {
         const sa = parseSockaddr(args[name === 'sendto' ? 4 : 1]);
-        if (sa) entry = { kind: name, family: sa.family, address: sa.address, port: sa.port, ...(sa.path ? { path: sa.path } : {}), ok, errno };
+        // Only IP sockets have a TCP/UDP protocol. strace -y labels an unbound socket <socket:[inode]>, so
+        // prefer the type recorded at socket() time and fall back to the TCP:/UDP: label when present.
+        const kind = sockType.get(`${owner}:${Number.parseInt(args[0], 10)}`);
+        const isIp = sa?.family === 'AF_INET' || sa?.family === 'AF_INET6';
+        const protocol = !isIp ? null : kind === 'stream' ? 'tcp' : kind === 'dgram' ? 'udp' : protocolOf(args[0]);
+        if (sa) entry = { kind: name, family: sa.family, ...(protocol ? { protocol } : {}), address: sa.address, port: sa.port, ...(sa.path ? { path: sa.path } : {}), ok, errno };
       }
       if (entry) addNet(proc, ev.t, entry);
     }
