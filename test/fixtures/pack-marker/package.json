@@ -1,0 +1,11 @@
+{
+  "name": "taster-pack-marker",
+  "version": "1.0.0",
+  "description": "Harmless fixture: proves whether `npm pack` ran our scripts. Each script only appends its name to the file named by TASTER_PACK_MARKER (set by the test to a scratch path); with the variable unset it does nothing.",
+  "files": ["index.js"],
+  "scripts": {
+    "prepack": "node marker.js prepack",
+    "prepare": "node marker.js prepare",
+    "postpack": "node marker.js postpack"
+  }
+}
