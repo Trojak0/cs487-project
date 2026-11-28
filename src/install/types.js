@@ -15,7 +15,7 @@
  * @property {PackageSource} source
  * @property {number} [timeoutMs]   Kill the install after this long. Default 120000.
  * @property {boolean} [trace]      Record the install with strace. Default true.
- * @property {boolean} [seccompBpf] Use strace --seccomp-bpf (much faster, same evidence). Default false for now.
+ * @property {boolean} [seccompBpf] Use strace --seccomp-bpf (about 1.65x faster, same evidence). Default true.
  */
 
 /**

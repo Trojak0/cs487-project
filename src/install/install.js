@@ -52,7 +52,7 @@ function listInstalledPackages(installDir) {
  * @returns {Promise<InstallResult>}
  */
 export async function installPackage(request) {
-  const { source, timeoutMs = DEFAULT_TIMEOUT_MS, trace = true, seccompBpf = false } = request;
+  const { source, timeoutMs = DEFAULT_TIMEOUT_MS, trace = true, seccompBpf = true } = request;
 
   if (source.kind === 'registry') {
     throw new Error('registry installs need the egress proxy, which is not built yet; use a tarball source');
