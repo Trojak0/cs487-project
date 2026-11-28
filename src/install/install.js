@@ -3,6 +3,11 @@
 // Why scripts are ENABLED here: real supply chain attacks usually fire from a postinstall script,
 // before any code is imported. A scanner that installs with --ignore-scripts would never see them.
 // That is only safe because the whole install runs inside the sandbox.
+//
+// npm 11 blocks dependency install scripts by default (the allowScripts policy), so a plain
+// `npm install` silently skips the very scripts we want to observe. --dangerously-allow-all-scripts
+// bypasses that policy for the package AND its dependencies. Normally a discouraged flag; here it is
+// the whole point, because the sandbox is the safety boundary and not npm's approval list.
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -78,7 +83,7 @@ export async function installPackage(request) {
   let error;
   try {
     exec = await run({
-      command: `"${nodeBin}" "${npmCli}" install "${tarballPath}" --no-audit --no-fund --no-update-notifier`,
+      command: `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --no-audit --no-fund --no-update-notifier`,
       workingDirectory: installDir,
       filesystem: {
         readwritePaths: [workDir],
