@@ -1,0 +1,139 @@
+// Stage 1 (Install): run `npm install` for one package inside an MXC sandbox and report what happened.
+//
+// Why scripts are ENABLED here: real supply chain attacks usually fire from a postinstall script,
+// before any code is imported. A scanner that installs with --ignore-scripts would never see them.
+// That is only safe because the whole install runs inside the sandbox.
+//
+// npm 11 blocks dependency install scripts by default (the allowScripts policy), so a plain
+// `npm install` silently skips the very scripts we want to observe. --dangerously-allow-all-scripts
+// bypasses that policy for the package AND its dependencies. Normally a discouraged flag; here it is
+// the whole point, because the sandbox is the safety boundary and not npm's approval list.
+// --foreground-scripts makes npm print each script's output (it hides it unless the script fails),
+// so what a postinstall says lands in the result's output as evidence.
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { getPlatformSupport, run } from '@microsoft/mxc-sdk/v1';
+
+const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_OUTPUT_BYTES = 64 * 1024;
+
+/** @typedef {import('./types.js').InstallRequest} InstallRequest */
+/** @typedef {import('./types.js').InstallResult} InstallResult */
+
+const truncate = (s) => (s.length > MAX_OUTPUT_BYTES ? s.slice(0, MAX_OUTPUT_BYTES) + '\n[truncated]' : s);
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+
+/** Walk node_modules (including @scoped dirs) and list every package npm put on disk. */
+function listInstalledPackages(installDir) {
+  const root = join(installDir, 'node_modules');
+  const found = [];
+  const visit = (dir) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.')) continue;
+      if (e.name.startsWith('@')) { visit(join(dir, e.name)); continue; }
+      try {
+        const m = readJson(join(dir, e.name, 'package.json'));
+        found.push({ name: m.name ?? e.name, version: m.version ?? '0.0.0' });
+        visit(join(dir, e.name, 'node_modules')); // nested copies of dependencies
+      } catch { /* not a package directory */ }
+    }
+  };
+  visit(root);
+  return found;
+}
+
+/**
+ * @param {InstallRequest} request
+ * @returns {Promise<InstallResult>}
+ */
+export async function installPackage(request) {
+  const { source, timeoutMs = DEFAULT_TIMEOUT_MS } = request;
+
+  if (source.kind === 'registry') {
+    throw new Error('registry installs need the egress proxy, which is not built yet; use a tarball source');
+  }
+  if (source.kind !== 'tarball') throw new Error(`unknown source kind: ${source.kind}`);
+
+  const support = getPlatformSupport();
+  if (!support.isSupported) throw new Error(`MXC sandbox unavailable: ${support.reason}`);
+
+  // Everything the install touches lives under one scratch directory, which is the ONLY writable path.
+  const workDir = mkdtempSync(join(tmpdir(), 'taster-install-'));
+  const installDir = join(workDir, 'install');
+  const homeDir = join(workDir, 'home');
+  const cacheDir = join(workDir, 'cache');
+  const inputDir = join(workDir, 'input');
+  for (const d of [installDir, homeDir, cacheDir, inputDir]) mkdirSync(d);
+
+  // Copy the tarball in so the sandbox only needs access to the scratch directory.
+  const tarballPath = join(inputDir, basename(source.path));
+  copyFileSync(source.path, tarballPath);
+  const sha256 = createHash('sha256').update(readFileSync(tarballPath)).digest('hex');
+  writeFileSync(join(installDir, 'package.json'), JSON.stringify({ name: 'taster-sandbox', private: true }));
+
+  // Run the same node and npm that is running us. nvm keeps them under <prefix>/bin and <prefix>/lib.
+  const nodeBin = process.execPath;
+  const prefix = dirname(dirname(nodeBin));
+  const npmCli = join(prefix, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+
+  const started = Date.now();
+  let exec;
+  let error;
+  try {
+    exec = await run({
+      command: `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts --no-audit --no-fund --no-update-notifier`,
+      workingDirectory: installDir,
+      filesystem: {
+        readwritePaths: [workDir],
+        readonlyPaths: [prefix],
+      },
+      network: { egress: { default: 'deny' } },
+      environment: {
+        HOME: homeDir,
+        npm_config_cache: cacheDir,
+        PATH: `${dirname(nodeBin)}:/usr/local/bin:/usr/bin:/bin`,
+      },
+      inheritDefaultEnvironment: true,
+      timeoutMs,
+    });
+  } catch (e) {
+    error = `sandbox failure: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  const durationMs = Date.now() - started;
+
+  // Read back what the install produced. A failed install may have produced nothing, which is fine.
+  let manifest = {};
+  let pkg = { name: 'unknown', version: '0.0.0', sha256 };
+  try {
+    const deps = Object.keys(readJson(join(installDir, 'package.json')).dependencies ?? {});
+    if (deps.length > 0) {
+      manifest = readJson(join(installDir, 'node_modules', deps[0], 'package.json'));
+      pkg = { name: manifest.name, version: manifest.version, sha256 };
+    }
+  } catch { /* nothing installed */ }
+
+  const scripts = manifest.scripts ?? {};
+  if (!error && exec?.exitCode !== 0) error = `npm exited with code ${exec?.exitCode}`;
+
+  return {
+    package: pkg,
+    installDir,
+    manifest,
+    lifecycle: {
+      preinstall: scripts.preinstall ?? null,
+      install: scripts.install ?? null,
+      postinstall: scripts.postinstall ?? null,
+    },
+    installedPackages: listInstalledPackages(installDir),
+    run: { exitCode: exec?.exitCode ?? -1, durationMs, timedOut: exec?.timedOut ?? false },
+    output: { stdout: truncate(exec?.stdout ?? ''), stderr: truncate(exec?.stderr ?? '') },
+    warnings: exec?.warnings ?? [],
+    network: [],
+    trace: null,
+    ...(error ? { error } : {}),
+  };
+}
