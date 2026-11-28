@@ -11,6 +11,7 @@
 //  3. Category. Each file path is classified (runtime, system-config, package, scratch, other) so a
 //     report can hide the thousands of benign library reads and show what is left.
 import { posix as path } from 'node:path';
+import { decodeDnsQuery, sendPayloads } from './dns.js';
 import { decodeString, fdPath, parseArgv, parseTrace, splitArgs } from './parse.js';
 
 /**
@@ -64,7 +65,8 @@ const FILE_CALLS = {
 const WRITE_FLAGS = /O_WRONLY|O_RDWR|O_TRUNC|O_APPEND|O_CREAT/;
 const SPAWN_CALLS = new Set(['clone', 'clone3', 'fork', 'vfork']);
 const EXEC_CALLS = new Set(['execve', 'execveat']);
-const NET_CALLS = new Set(['socket', 'connect', 'bind', 'listen', 'sendto']);
+const NET_CALLS = new Set(['socket', 'connect', 'bind', 'listen', 'sendto', 'sendmsg', 'sendmmsg']);
+const SEND_CALLS = new Set(['send', 'sendto', 'sendmsg', 'sendmmsg']); // calls whose payload we inspect for DNS queries
 const SHELLS = new Set(['sh', 'bash', 'dash', 'zsh']);
 
 // ---- path categories --------------------------------------------------------------------------
@@ -146,6 +148,12 @@ export function parseSockaddr(tok) {
   return out;
 }
 
+/** The destination sockaddr of a connect()/sendmsg()-style argument: the argument itself, or msg_name inside a message. */
+function destOf(arg, name) {
+  if (name === 'sendmsg' || name === 'sendmmsg') return /msg_name=(\{[^}]*\})/.exec(arg ?? '')?.[1] ?? null;
+  return arg;
+}
+
 /** 'tcp' | 'udp' | null, from the socket annotation strace -y puts on the fd: `5<TCP:[...]>`. */
 function protocolOf(fdToken) {
   const m = /^(TCP|UDP)(?:v6)?:/.exec(fdPath(fdToken) ?? '');
@@ -188,6 +196,8 @@ export function normalizeTrace(rawText, ctx = {}) {
   const sockType = new Map(); // `${pid}:${fd}` -> 'stream' | 'dgram', from the socket() call that made the fd
   const files = new Map();
   const network = new Map();
+  const dns = new Map();
+  const connected = new Map(); // `${pid}:${fd}` -> 'address:port', so a send on a connected socket knows its destination
   const stats = { ...parseStats, parsedEvents: events.length, threadsFolded: 0, execFailures: 0 };
 
   const ownerOf = (pid) => threadOwner.get(pid) ?? pid;
@@ -221,6 +231,17 @@ export function normalizeTrace(rawText, ctx = {}) {
     }
     n.count++;
     n.pids.add(proc.pid);
+  };
+
+  const addDns = (proc, t, q, resolver, ok) => {
+    const key = [proc.origin, q.name.toLowerCase(), q.qtype ?? '', resolver ?? '', ok].join('\u0000');
+    let d = dns.get(key);
+    if (!d) {
+      d = { origin: proc.origin, name: q.name, qtype: q.qtype, resolver, ok, ...(q.truncated ? { truncated: true } : {}), count: 0, pids: new Set(), firstMs: t };
+      dns.set(key, d);
+    }
+    d.count++;
+    d.pids.add(proc.pid);
   };
 
   for (const ev of events) {
@@ -281,6 +302,17 @@ export function normalizeTrace(rawText, ctx = {}) {
       continue;
     }
 
+    if (SEND_CALLS.has(name) && ret.num !== null) {
+      // Decode DNS queries from the payload. The resolver is the explicit destination if there is one,
+      // otherwise whatever this socket was connect()ed to.
+      const dest = parseSockaddr(name === 'sendto' ? args[4] : destOf(args[1], name));
+      const resolver = dest?.address ? `${dest.address}${dest.port ? `:${dest.port}` : ''}` : (connected.get(`${owner}:${Number.parseInt(args[0], 10)}`) ?? null);
+      for (const payload of sendPayloads(name, args)) {
+        const q = decodeDnsQuery(payload);
+        if (q) addDns(proc, ev.t, q, resolver, ret.num >= 0);
+      }
+    }
+
     if (NET_CALLS.has(name)) {
       const ok = ret.num !== null ? ret.num >= 0 || ret.errno === 'EINPROGRESS' : null;
       if (ok === null) continue;
@@ -292,7 +324,7 @@ export function normalizeTrace(rawText, ctx = {}) {
       } else if (name === 'listen') {
         entry = { kind: 'listen', family: null, address: ret.fdAnnotation ?? fdPath(args[0]), port: null, ok, errno };
       } else {
-        const sa = parseSockaddr(args[name === 'sendto' ? 4 : 1]);
+        const sa = parseSockaddr(name === 'sendto' ? args[4] : destOf(args[1], name));
         // Only IP sockets have a TCP/UDP protocol. strace -y labels an unbound socket <socket:[inode]>, so
         // prefer the type recorded at socket() time and fall back to the TCP:/UDP: label when present.
         const kind = sockType.get(`${owner}:${Number.parseInt(args[0], 10)}`);
@@ -300,7 +332,10 @@ export function normalizeTrace(rawText, ctx = {}) {
         const protocol = !isIp ? null : kind === 'stream' ? 'tcp' : kind === 'dgram' ? 'udp' : protocolOf(args[0]);
         if (sa) entry = { kind: name, family: sa.family, ...(protocol ? { protocol } : {}), address: sa.address, port: sa.port, ...(sa.path ? { path: sa.path } : {}), ok, errno };
       }
-      if (entry) addNet(proc, ev.t, entry);
+      if (entry) {
+        addNet(proc, ev.t, entry);
+        if (name === 'connect' && ok && entry.address) connected.set(`${owner}:${Number.parseInt(args[0], 10)}`, `${entry.address}${entry.port ? `:${entry.port}` : ''}`);
+      }
     }
   }
 
@@ -331,6 +366,7 @@ export function normalizeTrace(rawText, ctx = {}) {
     processes: [...procs.values()].map(({ originSet, ...p }) => p).sort((a, b) => a.startMs - b.startMs),
     files: finish(files),
     network: finish(network),
+    dns: finish(dns),
     stats,
   };
 }

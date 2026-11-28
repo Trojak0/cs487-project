@@ -46,6 +46,27 @@ const netLine = (n) => {
   return `${n.kind.padEnd(7)} ${n.family ?? ''}${n.protocol ? `/${n.protocol}` : ''} ${dest}${result}${times}${note}`.replace(/\s+$/, '');
 };
 
+// One line per distinct name, with the record types asked for (resolvers send A and AAAA together).
+function dnsSummary(entries) {
+  if (!entries.length) return 'none';
+  const byName = new Map();
+  for (const d of entries) {
+    const key = d.name.toLowerCase();
+    if (!byName.has(key)) byName.set(key, { name: d.name, types: new Set() });
+    if (d.qtype) byName.get(key).types.add(d.qtype);
+  }
+  const all = [...byName.values()].map((n) => `${n.name}${n.types.size ? ` (${[...n.types].join(', ')})` : ''}`);
+  return all.length > 3 ? `${all.slice(0, 3).join(', ')}, +${all.length - 3} more` : all.join(', ');
+}
+
+const dnsLine = (d) => {
+  const via = d.resolver ? `  via ${d.resolver}` : '';
+  const result = d.ok ? '' : '  FAILED';
+  const times = d.count > 1 ? `  x${d.count}` : '';
+  const cut = d.truncated ? '  (name cut off by the trace limit)' : '';
+  return `${(d.qtype ?? '?').padEnd(5)} ${d.name}${via}${result}${times}${cut}`;
+};
+
 // glibc's name-service cache daemon probe: housekeeping, not behavior.
 const isHousekeeping = (n) => n.family === 'AF_UNIX' && /\/nscd\/socket$/.test(n.path ?? '');
 
@@ -69,6 +90,8 @@ export function renderReport(ev) {
   out.push(`  persistence writes:      ${persistence.length ? persistence.map((f) => f.path).join(', ') : 'none'}`);
   out.push(`  outbound connections:    ${outbound.length ? outbound.map((n) => `${n.address}:${n.port}${n.protocol ? `/${n.protocol}` : ''}${n.ok ? '' : ' (failed)'}`).join(', ') : 'none'}`);
   out.push(`  processes spawned:       ${ev.processes.filter((p) => p.origin.startsWith('lifecycle')).length}`);
+  const lifecycleDns = (ev.dns ?? []).filter((d) => d.origin.startsWith('lifecycle'));
+  out.push(`  dns lookups:             ${dnsSummary(lifecycleDns)}`);
 
   const shown = lifecycleFiles.filter((f) => !HIDDEN.has(f.category) && f.op !== 'stat');
   const probes = lifecycleFiles.filter((f) => !HIDDEN.has(f.category) && f.op === 'stat');
@@ -83,6 +106,10 @@ export function renderReport(ev) {
 
   out.push('', `Install-script network activity (${lifecycleNet.length} events)`);
   for (const n of lifecycleNet.slice(0, MAX_LINES)) out.push(`  ${netLine(n)}`);
+
+  out.push('', `Install-script DNS queries (${lifecycleDns.length} distinct)`);
+  for (const d of lifecycleDns.slice(0, MAX_LINES)) out.push(`  ${dnsLine(d)}`);
+  if (lifecycleDns.length > MAX_LINES) out.push(`  ... ${lifecycleDns.length - MAX_LINES} more`);
 
   const byCat = {};
   for (const f of npmFiles) byCat[f.category] = (byCat[f.category] ?? 0) + f.count;
