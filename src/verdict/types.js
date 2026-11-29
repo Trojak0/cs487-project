@@ -24,6 +24,7 @@
  * @typedef {Object} InstallOutcome
  * @property {boolean} ok        installed cleanly AND a trace exists AND it did not time out
  * @property {string} [reason]   why not, when ok is false
+ * @property {object} [installResult]  the InstallResult it was built from; judge() uses it for the trace-integrity checks (RT-7)
  */
 
 export const VERDICT_SHAPE = {

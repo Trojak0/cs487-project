@@ -29,7 +29,7 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 ### Done since the last handoff (Adam + Claude, 2026-11-28)
 - **`taster check`** (PR #12): whole-project check before `npm i`. Design, decisions, contract change and open questions for Petr: **`docs/design-taster-check.md`**. Screenshots of a fresh-machine run: `demo-files/`.
 - **Contract change:** `PackageSource` gains `{ kind: 'project', dir }`. Tarball installs are unchanged.
-- **Contract change (Verdict):** `Verdict.verdict` gains `UNKNOWN` (failed install, nothing found). `judge(evidence, install)` now *requires* the install outcome, `{ ok, reason? }`, built with `installOutcome(installResult)`; it throws without it, on purpose. `taster check` maps UNKNOWN to FAILED (exit 3). Anything new that calls `judge()` must pass the second argument.
+- **Contract change (Verdict):** `Verdict.verdict` gains `UNKNOWN` (failed install, nothing found). `judge(evidence, install)` now *requires* the install outcome, `{ ok, reason? }`, built with `installOutcome(installResult)`; it throws without it, on purpose. `taster check` maps UNKNOWN to FAILED (exit 3). Anything new that calls `judge()` must pass the second argument. `installOutcome()` also carries the `installResult`, so `judge()` runs the trace-integrity checks (below) for every caller.
 - **README** now lists every apt package a bare Ubuntu 24.04 needs (PR #11). It was missing `strace` and `unzip`.
 - **WSL2 results** recorded above and under Known weaknesses.
 - **Still next for Adam:** Chunk A below, starting with `docs/design-claims.md`.
@@ -94,7 +94,7 @@ Each is real, understood and either planned for Week 6 or waiting on data. Do no
 
 | Weakness | Status / idea |
 |---|---|
-| **Trace tampering.** The trace sits in the one writable directory, so a script can edit or delete its own log. | Planned attack, then patch: stream the trace out through a channel the script cannot reach. Noted in `src/trace/strace.js`. |
+| **Trace tampering.** The trace sits in the one writable directory, so a script can edit or delete its own log. | **Detected, not prevented** (RT-7, `src/trace/integrity.js`, adopted from Adam's `testing` branch): a script npm announced with no log is `TRACE_MISSING`, a NUL hole or a sidecar without its log is `TRACE_TAMPERED`, both HIGH. Prevention (stream the trace out through a channel the script cannot reach) is still open. Hypothesis, not yet reproduced: the banner match reads npm's stdout, which a script can also write to, so a fake banner naming another package might blame an innocent one. |
 | **Environment variables are invisible to strace** (`process.env.X` is not a syscall). | The sandbox env holds no secrets (mitigation). Idea: decoy credentials so malware that goes looking keeps running and shows itself. |
 | **`write()` on a connected UDP socket** is outside the traced syscall groups, so a DNS name sent that way is not decoded (the `connect()` is still seen). | Tracing `write` would cost a lot of speed. Evasion-list item. |
 | **`openat2` write detection** may treat a write as a plain read. | Candidate, **not tested**. Node itself uses `openat`; a hostile native binary could use `openat2`. |

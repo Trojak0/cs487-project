@@ -206,12 +206,15 @@ test('a clean install with nothing found is still SAFE', () => {
   assert.doesNotMatch(judge(evidence(), OK).notes.join(' '), /did not complete cleanly/);
 });
 
-test('installOutcome: ok only for a traced install with no error and no timeout', () => {
+test('installOutcome: ok only for a traced install with no error and no timeout, and it carries the install result', () => {
   const good = { trace: '/t/strace.log', run: { exitCode: 0, durationMs: 5, timedOut: false } };
-  assert.deepEqual(installOutcome(good), { ok: true });
-  assert.deepEqual(installOutcome({ ...good, error: 'npm exited with code 127' }), { ok: false, reason: 'npm exited with code 127' });
-  assert.deepEqual(installOutcome({ ...good, trace: null }), { ok: false, reason: 'no trace was recorded' });
-  assert.deepEqual(installOutcome({ ...good, run: { ...good.run, timedOut: true } }), { ok: false, reason: 'the install timed out' });
+  assert.deepEqual(installOutcome(good), { ok: true, installResult: good });
+  const bad = { ...good, error: 'npm exited with code 127' };
+  assert.deepEqual(installOutcome(bad), { ok: false, reason: 'npm exited with code 127', installResult: bad });
+  const noTrace = { ...good, trace: null };
+  assert.deepEqual(installOutcome(noTrace), { ok: false, reason: 'no trace was recorded', installResult: noTrace });
+  const slow = { ...good, run: { ...good.run, timedOut: true } };
+  assert.deepEqual(installOutcome(slow), { ok: false, reason: 'the install timed out', installResult: slow });
 });
 
 test('renderVerdict shows UNKNOWN and the note explaining it', () => {

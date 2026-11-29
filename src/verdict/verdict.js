@@ -19,6 +19,7 @@
 // Attempts count as much as successes. The sandbox is the only reason a blocked read of ~/.ssh/id_rsa
 // failed, and the script's intent is the same either way.
 import { basename } from 'node:path';
+import { checkTraceIntegrity } from '../trace/integrity.js';
 
 const isScript = (origin) => typeof origin === 'string' && origin.startsWith('lifecycle');
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
@@ -131,25 +132,30 @@ const ORDER = { HIGH: 0, MEDIUM: 1, LOW: 2 };
 /**
  * Did the install that produced the evidence complete cleanly? Anything else makes "nothing found" meaningless.
  * @param {{ error?: string, trace: string|null, run: { timedOut: boolean } }} installResult  an InstallResult
- * @returns {{ ok: boolean, reason?: string }}
+ * It also carries the install result itself, so judge() can check the trace's integrity (RT-7,
+ * src/trace/integrity.js) without every caller having to remember a second thing to pass.
+ * @returns {{ ok: boolean, reason?: string, installResult: object }}
  */
 export function installOutcome(installResult) {
-  if (installResult.error) return { ok: false, reason: installResult.error };
-  if (!installResult.trace) return { ok: false, reason: 'no trace was recorded' };
-  if (installResult.run?.timedOut) return { ok: false, reason: 'the install timed out' };
-  return { ok: true };
+  if (installResult.error) return { ok: false, reason: installResult.error, installResult };
+  if (!installResult.trace) return { ok: false, reason: 'no trace was recorded', installResult };
+  if (installResult.run?.timedOut) return { ok: false, reason: 'the install timed out', installResult };
+  return { ok: true, installResult };
 }
 
 /**
  * @param {ReturnType<import('../trace/normalize.js').normalizeTrace>} ev
- * @param {{ ok: boolean, reason?: string }} install  how the install went (see installOutcome). Required on purpose.
+ * @param {import('./types.js').InstallOutcome} install  how the install went (see installOutcome). Required on purpose.
  * @returns {{ verdict: 'SAFE'|'SUSPICIOUS'|'MALICIOUS'|'UNKNOWN', findings: Array<{rule:string, severity:string, origin:string, summary:string, evidence:Object[]}>, notes: string[] }}
  */
 export function judge(ev, install) {
   if (!install || typeof install.ok !== 'boolean') {
     throw new TypeError('judge() needs the install outcome, { ok: boolean, reason?: string } (use installOutcome(installResult)); without it a crashed install would be judged SAFE');
   }
-  const base = RULES.flatMap((rule) => rule(ev));
+  // Tamper checks (RT-7). The per-script logs and sidecars they read exist only for a scripts-only trace; on a
+  // wider trace npm's banners would have no logs to match and every script would look deleted.
+  const integrity = install.installResult && ev.traceScope === 'scripts' ? checkTraceIntegrity(install.installResult) : [];
+  const base = [...RULES.flatMap((rule) => rule(ev)), ...integrity];
   const findings = [...base, ...exfilPattern(base)]
     .sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
 
@@ -167,7 +173,8 @@ export function judge(ev, install) {
   if (ev.stats?.unparsedLines > 0) {
     notes.push(`${ev.stats.unparsedLines} of ${ev.stats.rawLines} trace lines could not be parsed; the evidence may be incomplete.`);
   }
-  if (!ev.processes.some((p) => isScript(p.origin))) {
+  if (!ev.processes.some((p) => isScript(p.origin)) && !integrity.some((f) => f.rule === 'TRACE_MISSING')) {
+    // (not said when a script's trace was deleted: scripts did run, we just cannot see them)
     notes.push('No install scripts ran, so there was nothing to analyze.');
   }
   return { verdict, findings, notes };
