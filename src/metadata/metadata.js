@@ -191,7 +191,8 @@ export function checkMetadata(manifest, opts = {}) {
   const binNames = isObj(m.bin) ? Object.keys(m.bin)
     : typeof m.bin === 'string' && rawName ? [rawName.slice(rawName.indexOf('/') + 1)] : [];
   for (const bin of binNames) {
-    const base = bin.toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/, '');
+    // npm links a bin by its last path segment (npm-normalize-package-bin), so `../../git` is still `git`.
+    const base = bin.split(/[\\/]/).pop().toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/, '');
     if (!SYSTEM_COMMANDS.has(base)) continue;
     if (Object.hasOwn(BIN_OWNERS, rawName) && BIN_OWNERS[rawName].includes(base)) continue; // hasOwn: name may be '__proto__'
     add('BIN_SHADOWS_SYSTEM_COMMAND', 'HIGH',

@@ -244,6 +244,8 @@ test('bin entries that shadow system commands are HIGH; the real owners are exem
   const r = checkMetadata({ ...CLEAN, bin: { git: 'a.js', mytool: 'b.js', 'node.cmd': 'c.js' } });
   const shadows = r.findings.filter((f) => f.rule === 'BIN_SHADOWS_SYSTEM_COMMAND');
   assert.deepEqual(shadows.map((f) => f.evidence.command), ['git', 'node']);
+  assert.equal(finding(checkMetadata({ ...CLEAN, bin: { '../../sudo': 'x.js' } }), 'BIN_SHADOWS_SYSTEM_COMMAND').evidence.command, 'sudo',
+    'a path in the bin name does not hide the command npm will link');
   assert.ok(shadows.every((f) => f.severity === 'HIGH'));
   // `bin` as a string means "one command named after the package"
   assert.equal(finding(checkMetadata({ ...CLEAN, name: 'sudo', bin: 'x.js' }), 'BIN_SHADOWS_SYSTEM_COMMAND').evidence.command, 'sudo');
