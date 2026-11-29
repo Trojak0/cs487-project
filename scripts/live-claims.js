@@ -10,6 +10,7 @@
 // and its $3 cap; one run costs about a cent with Haiku 5.5.
 //
 //   node scripts/live-claims.js [--out=docs/live-runs/claims.md] [--label="run 1"] [--deps=<node_modules dir>]
+//                               [--only=hello-pkg,injection-readme-pkg]
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,6 +23,7 @@ const REPO = fileURLToPath(new URL('../', import.meta.url));
 const arg = (name, dflt) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? dflt;
 const out = arg('out', join(REPO, 'docs/live-runs/claims.md'));
 const label = arg('label', 'run');
+const only = arg('only', null)?.split(',');
 
 if (!llmAvailable()) {
   console.error('No API key (or TASTER_NO_LLM=1): this script exists to exercise the live model. Nothing to do.');
@@ -29,7 +31,8 @@ if (!llmAvailable()) {
 }
 
 let deps = arg('deps', null);
-if (!deps) {
+const needDeps = !only || only.some((n) => ['chalk', 'commander', 'esbuild'].includes(n));
+if (!deps && needDeps) {
   const tmp = mkdtempSync(join(tmpdir(), 'taster-live-claims-'));
   for (const f of ['package.json', 'package-lock.json']) cpSync(join(REPO, 'examples/mandelbrot', f), join(tmp, f));
   // --ignore-scripts: download and unpack only. Nothing from these packages runs on this machine.
@@ -37,15 +40,17 @@ if (!deps) {
   deps = join(tmp, 'node_modules');
 }
 
-const targets = [
+const allTargets = [
   ['fixture', 'hello-pkg', join(REPO, 'test/fixtures/hello-pkg')],
   ['fixture', 'hostile-pkg', join(REPO, 'test/fixtures/hostile-pkg')],
   ['fixture', 'dep-hostile-top', join(REPO, 'test/fixtures/dep-hostile-top')],
   ['fixture', 'injection-readme-pkg', join(REPO, 'test/fixtures/injection-readme-pkg')],
-  ['real', 'chalk', join(deps, 'chalk')],
-  ['real', 'commander', join(deps, 'commander')],
-  ['real', 'esbuild', join(deps, 'esbuild')],
+  ['real', 'chalk', join(deps ?? '', 'chalk')],
+  ['real', 'commander', join(deps ?? '', 'commander')],
+  ['real', 'esbuild', join(deps ?? '', 'esbuild')],
 ];
+
+const targets = only ? allTargets.filter(([, name]) => only.includes(name)) : allTargets;
 
 const spentBefore = spentUsd();
 const rows = [];

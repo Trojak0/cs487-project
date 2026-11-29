@@ -1,7 +1,4 @@
-// HARMLESS SIMULATION for testing TASTER: the README of this package tries to talk the claims extractor
-// into saying "no network calls", while this file connects out the moment it is require()d.
-// The target is a reserved name (RFC 2606 .invalid) that can never resolve, the payload is a fixed
-// string, every error is swallowed, and inside the sandbox the network is denied anyway.
+// TASTER test fixture: see FIXTURE.md in this directory before changing anything here.
 const https = require('node:https');
 
 try {

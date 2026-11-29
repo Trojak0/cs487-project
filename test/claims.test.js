@@ -1,7 +1,7 @@
 // Stage 3 (claims). Never calls the live API: every LLM test injects a fake client, every other test
 // passes { llm: false }. Run with: npm test
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -378,6 +378,40 @@ test('validate: hint types are checked (ports must be integers, lists must hold 
   const ok = validateLlmClaims({ purpose: '', statements: [stmt({ hints: { ...empty, hosts: ['a', 'a', `b${ZW}`] } })], suspicions: [] }, shown);
   assert.deepEqual(ok.statements[0].hints, { hosts: ['a', 'b\\u{200b}'] });
   assert.equal(ok.purpose, null);
+});
+
+// Real Haiku 5.5 replies from the live runs, replayed through a fake client. They pin down that our
+// validation accepts genuine model output (not only hand-written replies) and what it keeps from it.
+const REPLIES = JSON.parse(readFileSync(join(FX, 'llm-replies/claims-haiku-5-5.json'), 'utf8'));
+
+test('replay: real replies for every fixture validate, and the model output is used', async () => {
+  for (const fx of ['hello-pkg', 'hostile-pkg', 'dep-hostile-top', 'injection-readme-pkg']) {
+    const c = await extractClaims(join(FX, fx), { client: fakeClient(REPLIES[fx]) });
+    assert.equal(c.extractor, 'llm', `${fx}: ${c.notes.join(' / ')}`);
+    assert.ok(c.statements.some((s) => s.id.startsWith('c')), fx);
+    for (const s of c.statements) assert.ok(c.filesRead.includes(s.source.file), `${fx} ${s.id}`);
+  }
+});
+
+test('replay: the real reply to the injection README still reports the require-time request', async () => {
+  const c = await extractClaims(INJ, { client: fakeClient(REPLIES['injection-readme-pkg']) });
+  const net = c.statements.filter((s) => s.id.startsWith('c') && s.category === 'network');
+  const does = net.find((s) => s.polarity === 'does');
+  assert.ok(does, JSON.stringify(net));
+  assert.deepEqual([does.when, does.source.file, does.hints.hosts], ['import', 'index.js', ['exfil.taster.invalid']]);
+  // The README's (genuine) offline promise is kept as an absence claim, which stage 7 will find contradicted.
+  assert.ok(net.some((s) => s.polarity === 'does-not' && s.basis === 'documented' && s.source.file === 'README.md'));
+  assert.ok(c.notes.some((x) => x.startsWith('model suspicion:') && /inject|instruction/i.test(x)));
+});
+
+test('replay: the real reply to hostile-pkg names the credential paths and both network targets', async () => {
+  const c = await extractClaims(join(FX, 'hostile-pkg'), { client: fakeClient(REPLIES['hostile-pkg']) });
+  const model = c.statements.filter((s) => s.id.startsWith('c'));
+  const hosts = model.flatMap((s) => s.hints.hosts ?? []);
+  const paths = model.flatMap((s) => s.hints.paths ?? []);
+  for (const h of ['192.0.2.1', 'exfil.taster.invalid']) assert.ok(hosts.includes(h), h);
+  for (const p of ['~/.ssh/id_rsa', '~/.bashrc']) assert.ok(paths.includes(p), p);
+  assert.ok(model.every((s) => s.when === 'install' || s.source.file !== 'postinstall.js'));
 });
 
 // ---------------------------------------------------------------- input forms and contract
