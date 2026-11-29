@@ -24,6 +24,8 @@ Stage numbers match the proposal. Status of each is in `docs/STATUS.md`. The thr
 | `Evidence` | `src/trace/types.js` | `normalizeTrace()` in `src/trace/normalize.js` |
 | `Verdict` | `src/verdict/types.js` | `judge()` in `src/verdict/verdict.js` |
 
+`InstallRequest.source` has three kinds: `tarball` (one package: demos, dataset samples), `project` (a whole project's tree, used by `taster check`; see `docs/design-taster-check.md`) and `registry` (not built: needs the egress proxy).
+
 Later stages read these and nothing else. **If you change a field in a contract, tell the other person** (and update the typedef; `test/contract.test.js` fails if the code and the typedef disagree).
 
 ## How we work (the part that matters most)
@@ -95,6 +97,13 @@ npm run demo:dep-hostile  # clean package, hostile dependency: expect MALICIOUS
 npm run bench:trace       # tracing overhead
 npm run eval:select       # redraw the malicious sample list (needs a dataset clone; see docs/STATUS.md)
 npm run eval:fetch        # turn the drawn samples into tarballs (extract + pack only, never installs)
+```
+
+The user-facing command is `taster check` (`src/cli/taster.js`; `npm link` once to put it on PATH): run it in a project before `npm i`. It installs the whole tree offline in the sandbox and exits 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED. A check that could not run is FAILED, never PASS. Design and reasoning: `docs/design-taster-check.md`. Screenshots of a run on a fresh Ubuntu 24.04: `demo-files/`.
+
+```
+npm run demo:check          # examples/mandelbrot (real dependencies, esbuild's postinstall): PASS
+npm run demo:check-hostile  # same project + a clean-looking package with a hostile dependency: BLOCKED
 ```
 
 The demos print the install result, a behavior report and a verdict, and write `evidence.json` and `verdict.json` into the scratch directory they print.

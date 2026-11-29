@@ -26,6 +26,13 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 
 ## The next chunks
 
+### Done since the last handoff (Adam + Claude, 2026-11-28)
+- **`taster check`** (PR #12): whole-project check before `npm i`. Design, decisions, contract change and open questions for Petr: **`docs/design-taster-check.md`**. Screenshots of a fresh-machine run: `demo-files/`.
+- **Contract change:** `PackageSource` gains `{ kind: 'project', dir }`. Tarball installs are unchanged.
+- **README** now lists every apt package a bare Ubuntu 24.04 needs (PR #11). It was missing `strace` and `unzip`.
+- **WSL2 results** recorded above and under Known weaknesses.
+- **Still next for Adam:** Chunk A below, starting with `docs/design-claims.md`.
+
 ### Chunk A: Claims (stages 2 and 3). *Proposed for Adam. Confirm the split with Petr.*
 
 Why this chunk: it is independent of everything in flight, it consumes only `InstallResult` (stable), it needs no sandbox changes, it is the "agentic" heart of the project, and it unblocks stages 4 and 7. It can be built and tested against the existing fixtures and fixed LLM responses.
