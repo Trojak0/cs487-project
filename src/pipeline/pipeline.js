@@ -362,10 +362,12 @@ export async function checkProject(dir, opts = {}) {
       : toExercise.map(() => null);
     for (const [i, p] of toExercise.entries()) {
       const runs = [];
-      const record = (kind, generator, ex, extraNotes = []) => runs.push({
-        kind, generator, verdict: judgeExercise(ex), result: ex, error: ex.error ?? null,
+      const record = (kind, generator, ex, extraNotes = []) => { const verdict = judgeExercise(ex); runs.push({
+        kind, generator, verdict, result: ex,
+        // judgeExercise also refuses a trace in which the program never appears; say why, since ex.error is unset then.
+        error: ex.error ?? (verdict ? null : 'the trace holds no process of the test program (strace did not attach, or node never started)'),
         notes: [...extraNotes, ...(ex.program?.notes ?? [])],
-      });
+      }); };
       // Run 1, load: require()/import() it and wait. This is what every project that depends on it does, so
       // its findings count exactly like an install script's.
       record('load', 'template', await exercisePackage(irFor(p), { program: loadOnlyProgram(p.name) }));

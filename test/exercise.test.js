@@ -351,6 +351,14 @@ test('contract: a failed install is refused (never judged), without a model call
   assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
 });
 
+test('judgeExercise: a trace with no process from the program is no evidence (null, FAILED), never SAFE', () => {
+  // strace can leave an empty log behind when it could not attach (ptrace denied) or the sandbox never started
+  // node. normalizeTrace('') is a valid, empty Evidence, and the rules call empty Evidence SAFE. For an install
+  // that means "no scripts ran"; for an exercise run it means the check did not happen.
+  const ev = normalizeTrace('', { traceScope: 'all', source: 'exercise', defaultOrigin: 'exercise:p', workDir: '/w', installDir: '/w/install', nodePrefix: '/n' });
+  assert.equal(judgeExercise({ evidence: ev, trace: null }), null);
+});
+
 test('summary: the last marker line is parsed; garbage is ignored', () => {
   assert.deepEqual(parseSummary(`noise\n${SUMMARY_MARKER}{"calls":1}\n${SUMMARY_MARKER}{"calls":2}\n`), { calls: 2 });
   assert.equal(parseSummary(`${SUMMARY_MARKER}{broken`), null);

@@ -48,6 +48,9 @@ test('outcome: a check that could not run is FAILED, never PASS', () => {
   const r = decide([pkg({ exercise: { skipped: null, runs: [run('load', null), run('api', SAFE)] }, jev: { decision: 'MANUAL_REVIEW', pMalicious: 0.5 } })]);
   assert.equal(r.outcome, 'FAILED');
   assert.equal(r.reasons[0].stage, 'exercise');
+  // an API run (template or LLM) with no evidence fails the check too, even with a clean load run and Jev ALLOW
+  assert.equal(decide([pkg({ exercise: { skipped: null, runs: [run('load', SAFE), run('api', null)] } })]).outcome, 'FAILED');
+  assert.equal(decide([pkg({ exercise: { skipped: null, runs: [run('load', SAFE), run('api', SAFE), run('api', null, 'llm')] } })]).outcome, 'FAILED');
   // an exercise that should have run but has no runs at all
   assert.equal(decide([pkg({ exercise: { skipped: null, runs: [] } })]).outcome, 'FAILED');
 });

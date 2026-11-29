@@ -169,7 +169,8 @@ export async function exercisePackage(installResult, opts = {}) {
  * 'exercise:' origins as package activity (verdict.js), so this only refuses to call a run SAFE when there
  * is nothing to judge.
  * @param {ExerciseResult} result
- * @returns {import('../verdict/types.js').Verdict | null}  null when the run produced no evidence (treat as FAILED, never SAFE)
+ * @returns {import('../verdict/types.js').Verdict | null}  null when the run produced no evidence, or a trace without the
+ *   program in it (treat as FAILED, never SAFE)
  */
 export function judgeExercise(result) {
   if (!result?.evidence) return null;
@@ -177,6 +178,9 @@ export function judgeExercise(result) {
   // RT-7: the package can truncate this run's log too (it sits in the writable scratch dir). A deleted log
   // already gives no evidence (null, FAILED); a truncated one leaves a hole of NUL bytes.
   const tampered = result.trace ? tamperedLogs([result.trace]) : [];
-  if (!tampered.length) return v;
-  return { ...v, verdict: 'MALICIOUS', findings: [...tampered, ...v.findings] };
+  if (tampered.length) return { ...v, verdict: 'MALICIOUS', findings: [...tampered, ...v.findings] };
+  // A trace with no process of the program in it (strace could not attach, node never started) is an empty
+  // Evidence, which the rules call SAFE. For an exercise run that means the check did not happen: no evidence.
+  if (!result.evidence.processes.some((p) => String(p.origin).startsWith('exercise'))) return null;
+  return v;
 }
