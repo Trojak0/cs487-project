@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { getPlatformSupport, run } from '@microsoft/mxc-sdk/v1';
 import { mergeTraceFiles } from '../trace/merge.js';
+import { hostNpm, prepareProject } from './project.js';
 import { buildScriptShellWrapper, buildStraceCommand } from '../trace/strace.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -58,7 +59,7 @@ export async function installPackage(request) {
   if (source.kind === 'registry') {
     throw new Error('registry installs need the egress proxy, which is not built yet; use a tarball source');
   }
-  if (source.kind !== 'tarball') throw new Error(`unknown source kind: ${source.kind}`);
+  if (source.kind !== 'tarball' && source.kind !== 'project') throw new Error(`unknown source kind: ${source.kind}`);
 
   const support = getPlatformSupport();
   if (!support.isSupported) throw new Error(`MXC sandbox unavailable: ${support.reason}`);
@@ -73,16 +74,32 @@ export async function installPackage(request) {
   for (const d of [installDir, homeDir, cacheDir, inputDir, traceDir]) mkdirSync(d);
   const traceFile = join(traceDir, 'strace.log');
 
-  // Copy the tarball in so the sandbox only needs access to the scratch directory.
-  const tarballPath = join(inputDir, basename(source.path));
-  copyFileSync(source.path, tarballPath);
-  const sha256 = createHash('sha256').update(readFileSync(tarballPath)).digest('hex');
-  writeFileSync(join(installDir, 'package.json'), JSON.stringify({ name: 'taster-sandbox', private: true }));
-
   // Run the same node and npm that is running us. nvm keeps them under <prefix>/bin and <prefix>/lib.
   const nodeBin = process.execPath;
   const prefix = dirname(dirname(nodeBin));
   const npmCli = join(prefix, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+
+  let sha256;
+  let npmVerb;
+  const notes = [];
+  if (source.kind === 'tarball') {
+    // Copy the tarball in so the sandbox only needs access to the scratch directory.
+    const tarballPath = join(inputDir, basename(source.path));
+    copyFileSync(source.path, tarballPath);
+    sha256 = createHash('sha256').update(readFileSync(tarballPath)).digest('hex');
+    writeFileSync(join(installDir, 'package.json'), JSON.stringify({ name: 'taster-sandbox', private: true }));
+    npmVerb = `install "${tarballPath}"`;
+  } else {
+    // A whole project: pin and download its tree on the host (no scripts, no extraction; see project.js),
+    // then `npm ci --offline` inside the sandbox. A failure here is thrown: we must not judge a tree we
+    // could not install.
+    const prepared = prepareProject({
+      projectDir: source.dir, installDir, cacheDir, npm: hostNpm({ nodeBin, npmCli, cacheDir, homeDir }),
+    });
+    notes.push(...prepared.notes);
+    sha256 = createHash('sha256').update(readFileSync(join(installDir, 'package-lock.json'))).digest('hex');
+    npmVerb = 'ci --offline';
+  }
 
   const scriptsOnly = trace && traceScope === 'scripts';
   let shellFlag = '';
@@ -96,7 +113,7 @@ export async function installPackage(request) {
     chmodSync(wrapper, 0o755);
     shellFlag = ` --script-shell "${wrapper}"`;
   }
-  const npmCommand = `"${nodeBin}" "${npmCli}" install "${tarballPath}" --dangerously-allow-all-scripts --foreground-scripts${shellFlag} --no-audit --no-fund --no-update-notifier`;
+  const npmCommand = `"${nodeBin}" "${npmCli}" ${npmVerb} --dangerously-allow-all-scripts --foreground-scripts${shellFlag} --no-audit --no-fund --no-update-notifier`;
   // traceScope 'all': strace becomes the sandbox's command and npm runs underneath it, so everything
   // npm does is recorded. traceScope 'scripts' (default): only the lifecycle scripts are recorded.
   const command = trace && !scriptsOnly ? buildStraceCommand({ traceFile, command: npmCommand, seccompBpf }) : npmCommand;
@@ -132,7 +149,11 @@ export async function installPackage(request) {
   let pkg = { name: 'unknown', version: '0.0.0', sha256 };
   try {
     const deps = Object.keys(readJson(join(installDir, 'package.json')).dependencies ?? {});
-    if (deps.length > 0) {
+    if (source.kind === 'project') {
+      // The "package" is the project itself; its dependencies are in installedPackages.
+      manifest = readJson(join(installDir, 'package.json'));
+      pkg = { name: manifest.name ?? 'unnamed-project', version: manifest.version ?? '0.0.0', sha256 };
+    } else if (deps.length > 0) {
       manifest = readJson(join(installDir, 'node_modules', deps[0], 'package.json'));
       pkg = { name: manifest.name, version: manifest.version, sha256 };
     }
@@ -164,7 +185,7 @@ export async function installPackage(request) {
     installedPackages: listInstalledPackages(installDir),
     run: { exitCode: exec?.exitCode ?? -1, durationMs, timedOut: exec?.timedOut ?? false },
     output: { stdout: truncate(exec?.stdout ?? ''), stderr: truncate(exec?.stderr ?? '') },
-    warnings: exec?.warnings ?? [],
+    warnings: [...notes, ...(exec?.warnings ?? [])],
     network: [],
     trace: traceWritten ? traceFile : null,
     ...(error ? { error } : {}),
