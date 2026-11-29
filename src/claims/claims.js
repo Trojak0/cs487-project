@@ -60,7 +60,8 @@ function notCoveredBy(modelStatements, staticList) {
  *        tests (then no key is needed and nothing is written to the spend ledger).
  * @returns {Promise<import('./types.js').Claims & { _llm?: { usage: Object, usd: number, ms: number } }>}
  *          `_llm` is NOT part of the contract: a non-enumerable property (so JSON and key checks never see it),
- *          set only with opts.withUsage, for the live-run script's cost and latency table.
+ *          set only with opts.withUsage, for the live-run script's cost and latency table. `raw` is the
+ *          model's reply before validation, saved so validation changes can be replayed on real output.
  */
 export async function extractClaims(input, opts = {}) {
   const notes = [];
@@ -138,6 +139,6 @@ export async function extractClaims(input, opts = {}) {
     statements: withIds([['d', declared], ['c', v.statements], ['s', extra]]),
     extractor: 'llm', model: reply.model ?? opts.model ?? DEFAULT_MODEL, notes,
   };
-  if (opts.withUsage) Object.defineProperty(claims, '_llm', { value: { usage: reply.usage, usd: reply.usd, ms: reply.ms }, enumerable: false });
+  if (opts.withUsage) Object.defineProperty(claims, '_llm', { value: { usage: reply.usage, usd: reply.usd, ms: reply.ms, raw: reply.data }, enumerable: false });
   return claims;
 }

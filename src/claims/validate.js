@@ -25,6 +25,14 @@ const HINT_KEYS = ['hosts', 'ports', 'paths', 'programs', 'envVars'];
 // Words that express absence. A quote backing a "does-not" must contain one ("no network", "works offline",
 // "never phones home", "zero dependencies", "doesn't spawn"); "This is a JavaScript bundler" does not.
 const ABSENCE_WORDS = /\b(no|not|never|none|nothing|without|zero|offline|free|pure)\b|n't\b/i;
+// ...and must be about the statement's category. Live run 2: "Works completely offline" was cited for
+// filesystem and process absences, "No dependencies" for a network absence. Stems, matched anywhere.
+const CATEGORY_WORDS = {
+  network: /network|internet|offline|online|http|request|connect|socket|dns|phone|telemetry|upload|download|remote|server|host|address|url|fetch/i,
+  filesystem: /file|disk|fs\b|director|folder|write|writ|read|storage|path/i,
+  process: /process|spawn|exec|shell|command|script|native|binar|pure|build|compil|install|program|subprocess/i,
+  environment: /env|variable|system info|hostname|user ?info|platform/i,
+};
 
 export class ClaimsValidationError extends Error {}
 
@@ -126,9 +134,11 @@ export function validateLlmClaims(data, shown) {
       notes.push(`dropped model ${where}: an absence inferred from code is not a claim (only the package's own words are)`);
       return;
     }
-    if (s.polarity === 'does-not' && !(source.quote && ABSENCE_WORDS.test(source.quote))) {
-      // A documented absence must quote the package saying so, in words that express absence.
-      notes.push(escapeText(`dropped model ${where}: absence claim without a quote that states an absence`, 300));
+    if (s.polarity === 'does-not' && !(source.quote && ABSENCE_WORDS.test(source.quote) && CATEGORY_WORDS[s.category].test(source.quote))) {
+      // A documented absence must quote the package saying so, in words that express an absence of
+      // this category's behavior. Lexical, so it can be fooled by an odd sentence; it catches the common
+      // failure (a real absence quote reused for another category, or a quote with no absence at all).
+      notes.push(escapeText(`dropped model ${where}: ${s.category} absence claim without a quote that states that absence`, 300));
       return;
     }
     statements.push({ category: s.category, polarity: s.polarity, when: s.when, text, hints, source, basis: s.basis });

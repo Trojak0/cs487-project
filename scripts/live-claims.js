@@ -95,4 +95,9 @@ for (const { name, stat, llm } of rows) {
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, md.join('\n') + '\n');
+// The raw replies (before our validation), so a later change to validate.js can be replayed on real model
+// output offline, without paying for another run.
+const rawOut = out.replace(/\.md$/, '') + '-raw.json';
+writeFileSync(rawOut, JSON.stringify(Object.fromEntries(rows.filter((r) => r.u).map((r) => [r.name, r.u.raw])), null, 2) + '\n');
+console.log(`wrote ${rawOut}`);
 console.log(`wrote ${out}; spend this run $${(spentAfter - spentBefore).toFixed(5)}`);
