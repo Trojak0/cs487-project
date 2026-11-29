@@ -18,7 +18,7 @@
  * @property {{ exitCode: number, durationMs: number, timedOut: boolean }} run
  * @property {{ stdout: string, stderr: string }} output   truncated
  * @property {string|null} trace          raw strace log path
- * @property {import('../trace/types.js').Evidence|null} evidence   source === 'exercise'; origins are 'exercise' / 'exercise:<pid>'
+ * @property {import('../trace/types.js').Evidence|null} evidence   source === 'exercise'; every origin is 'exercise:<package>' (see docs/design-exercise.md)
  * @property {string} [error]
  */
 
