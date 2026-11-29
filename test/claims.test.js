@@ -100,6 +100,13 @@ test('bundle: extra top-level .js files are capped, and the rest counted in a no
   assert.ok(b.notes.includes('5 more top-level .js file(s) not shown (limit 2)'), b.notes.join('\n'));
 });
 
+test('bundle: exports entries are followed, type declarations noted and skipped', () => {
+  const dir = pkg({ 'package.json': '{}', 'lib/a.mjs': 'export const a = 1;', 'lib/a.d.ts': 'export declare const a: number;' });
+  const b = buildBundle(dir, { manifest: { exports: { '.': { types: './lib/a.d.ts', import: './lib/a.mjs' } } } });
+  assert.deepEqual(b.files.map((f) => [f.path, f.role]), [['package.json', 'manifest'], ['lib/a.mjs', 'exports']]);
+  assert.ok(b.notes.includes('exports: 1 type declaration file(s) not shown (no behavior in them)'), b.notes.join('\n'));
+});
+
 test('scriptFiles: finds the files an install script runs', () => {
   assert.deepEqual(scriptFiles('node postinstall.js'), ['postinstall.js']);
   assert.deepEqual(scriptFiles('sh ./setup.sh && node --no-warnings lib/x.mjs'), ['./setup.sh', 'lib/x.mjs']);

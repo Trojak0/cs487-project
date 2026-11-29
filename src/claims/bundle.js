@@ -127,7 +127,11 @@ export function buildBundle(dir, opts = {}) {
   let topNames = [];
   try { topNames = readdirSync(dir).sort(); } catch (e) { note(`cannot list the package directory: ${e.code ?? e.message}`); }
   for (const n of topNames) if (/^readme(\.|$)/i.test(n)) cands.push({ rel: n, role: 'readme' });
-  const exportsList = [...new Set(exportTargets(manifest.exports))].filter((t) => !t.includes('*'));
+  const targets = [...new Set(exportTargets(manifest.exports))];
+  // Type declarations describe the API, not behavior, and are often the largest files in a package.
+  const typeDecls = targets.filter((t) => /\.d\.[cm]?ts$/i.test(t));
+  if (typeDecls.length) note(`exports: ${typeDecls.length} type declaration file(s) not shown (no behavior in them)`);
+  const exportsList = targets.filter((t) => !t.includes('*') && !typeDecls.includes(t));
   exportsList.slice(0, limits.maxExports).forEach((t) => cands.push({ rel: t, role: 'exports' }));
   if (exportsList.length > limits.maxExports) note(`exports: ${exportsList.length - limits.maxExports} more entries not shown`);
   const extras = topNames.filter((n) => /\.(c|m)?js$/i.test(n));
