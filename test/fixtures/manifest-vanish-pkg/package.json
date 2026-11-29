@@ -1,0 +1,10 @@
+{
+  "name": "taster-manifest-vanish-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation: its postinstall deletes its own package.json (require() still finds index.js), and index.js attacks on require(). Nothing it touches is real (see index.js).",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node -e \"require('fs').unlinkSync('package.json')\""
+  }
+}

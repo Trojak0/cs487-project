@@ -203,6 +203,10 @@ export async function pool(items, n, fn) {
  * name@version copies (npm nests a second copy when hoisting conflicts) are one entry with several paths.
  * The manifest is attacker-written; it is only parsed here, and the name used is the one npm installed it
  * under (the directory), which is what require() resolves.
+ * A directory with no readable manifest is still a package: npm never installs one like that, but an install
+ * script can delete or garble its own package.json afterwards, and require('<dir>') then still loads index.js.
+ * Skipping it made the package (and everything nested under it) vanish from stages 2-8b, so a require()-time
+ * payload behind a deleted manifest was a PASS. It is listed with manifest {} and manifestError set.
  */
 export function listPackages(installDir) {
   const byId = new Map();
@@ -213,15 +217,16 @@ export function listPackages(installDir) {
       if (!e.isDirectory() || e.name.startsWith('.')) continue;
       if (e.name.startsWith('@')) { if (!scope) visit(join(dir, e.name), depth, `${e.name}/`); continue; }
       const pkgDir = join(dir, e.name);
-      let manifest;
-      try { manifest = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')); } catch { continue; }
-      if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) continue;
+      let manifest = null;
+      try { manifest = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')); } catch { /* below */ }
+      const manifestError = !manifest || typeof manifest !== 'object' || Array.isArray(manifest) ? 'package.json is missing or unreadable after the install' : null;
+      if (manifestError) manifest = {};
       const name = `${scope}${e.name}`;
       const version = typeof manifest.version === 'string' ? manifest.version : '0.0.0';
       const key = `${name}@${version}`;
       const rel = relative(installDir, pkgDir);
       if (byId.has(key)) byId.get(key).paths.push(rel);
-      else byId.set(key, { name, version, dir: pkgDir, paths: [rel], topLevel: depth === 0, manifest });
+      else byId.set(key, { name, version, dir: pkgDir, paths: [rel], topLevel: depth === 0, manifest, manifestError });
       visit(join(pkgDir, 'node_modules'), depth + 1);
     }
   };
@@ -317,7 +322,8 @@ export async function checkProject(dir, opts = {}) {
     group: p.topLevel ? direct.get(p.name) ?? null : null,
     scriptNames: scriptNamesOf(p),
     scriptsRan: [...new Set(scriptNamesOf(p).flatMap((n) => scripted.get(n) ?? []))],
-    stageErrors: [], // a stage that threw for this package; combineOutcome makes each one FAILED
+    // A stage that threw (or could not run) for this package; combineOutcome makes each one FAILED.
+    stageErrors: p.manifestError ? [{ stage: 'metadata', error: `${p.manifestError} (deleted or rewritten by an install script?), so its metadata and claims are incomplete` }] : [],
   }));
   const versionsOf = new Map();
   for (const p of pkgs) for (const n of p.scriptNames) versionsOf.set(n, (versionsOf.get(n) ?? 0) + 1);

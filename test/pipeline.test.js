@@ -133,7 +133,7 @@ test('claims policy: LLM for direct or scripted packages, static for the rest; -
   assert.equal(wantsLlmClaims({ direct: true, scriptRan: true }, { llm: false, deep: true }), false);
 });
 
-test('listPackages: scoped, nested, and identical nested copies folded into one entry', () => {
+test('listPackages: scoped, nested, identical nested copies folded into one entry, manifest-less dirs flagged', () => {
   const root = mkdtempSync(join(tmpdir(), 'taster-test-list-'));
   const put = (rel, name, version) => { mkdirSync(join(root, rel), { recursive: true }); writeFileSync(join(root, rel, 'package.json'), JSON.stringify({ name, version })); };
   put('node_modules/a', 'a', '1.0.0');
@@ -143,7 +143,10 @@ test('listPackages: scoped, nested, and identical nested copies folded into one 
   put('node_modules/@s/b/node_modules/a', 'a', '0.9.0');   // a different a
   mkdirSync(join(root, 'node_modules/not-a-package'));
   const list = listPackages(root);
-  assert.deepEqual(list.map((p) => `${p.name}@${p.version}:${p.topLevel}`), ['@s/b@2.0.0:true', 'a@0.9.0:false', 'a@1.0.0:true', 'c@1.0.0:false']);
+  // A directory without a readable package.json is listed (flagged), never skipped: see the manifest-vanish test.
+  assert.deepEqual(list.map((p) => `${p.name}@${p.version}:${p.topLevel}`), ['@s/b@2.0.0:true', 'a@0.9.0:false', 'a@1.0.0:true', 'c@1.0.0:false', 'not-a-package@0.0.0:true']);
+  assert.match(list.find((p) => p.name === 'not-a-package').manifestError, /package\.json/);
+  assert.equal(list.find((p) => p.name === 'a' && p.version === '1.0.0').manifestError, null);
   assert.equal(list.find((p) => p.name === 'c').paths.length, 2);
 });
 
@@ -178,6 +181,18 @@ test('rendering escapes package-controlled text in the table and the details', (
   const text = renderReport(report).join('\n');
   assert.doesNotMatch(text.replace(/\x1b\[[0-9;]*m/g, ''), /\x1b|\x07/, 'no raw escape or bell reaches the terminal');
   assert.match(text, /RESULT: REVIEW/);
+});
+
+test('rendering: lifecycle event names (from the script-writable .meta sidecar) are escaped, C1 controls too', () => {
+  // merge.js strips C0 and DEL; U+009B (CSI) and other C1 controls survive it, and the details header
+  // printed scriptsRan as is. A script can rewrite its own sidecar (it sits in the writable trace dir).
+  const p = { name: 'dep', version: '1.0.0', direct: true, group: 'dependencies', scriptsRan: ['postinstall\u009b2J\u009d0;x\u009c'], paths: [],
+    metadata: { findings: [] }, claims: { extractor: 'static' }, rules: { install: V('SUSPICIOUS', ['NETWORK_OUT']) },
+    exercise: { skipped: '--fast', notes: [], runs: [] }, comparison: { findings: [] }, jev: null };
+  const report = { outcome: 'REVIEW', reasons: [], project: { sha256: 'a'.repeat(64) }, workDir: '/tmp/x',
+    install: { packages: 1, scriptsRun: [{ package: 'dep', event: p.scriptsRan[0] }], run: {}, warnings: [], verdict: SAFE, error: null }, packages: [p],
+    timings: {}, llm: { calls: [], usd: 0, ledgerUsd: 0 }, notes: [] };
+  assert.doesNotMatch(renderReport(report, { fast: true }).join('\n'), /[\u0080-\u009f]/);
 });
 
 test('rendering: with --env-variants the table shows the worst load run, the details name the environment', () => {
@@ -265,6 +280,17 @@ test('live pipeline: an aliased dependency\'s own postinstall is attributed to i
   assert.deepEqual(p.scriptsRan, ['postinstall']);
   assert.ok(p.rules.install.notes.every((n) => !/No install scripts ran/.test(n)), 'its install evidence reached the per-package rules');
   assert.equal(r.outcome, 'PASS', JSON.stringify(r.reasons));
+});
+
+test('live pipeline: a dependency whose postinstall deletes its own package.json is still exercised (BLOCKED)', live, async () => {
+  // listPackages skipped any directory without a readable manifest, so the package vanished from stages 2-8b
+  // (and its nested node_modules with it), while require('dep') still loads index.js. Before: PASS.
+  const r = await checkProject(projectWith('manifest-vanish-pkg'), { llm: false });
+  assert.equal(r.outcome, 'BLOCKED', JSON.stringify(r.reasons));
+  const p = findPkg(r, 'dep');
+  assert.ok(p, 'the package is listed');
+  assert.equal(p.exercise.runs.find((x) => x.kind === 'load').verdict.verdict, 'MALICIOUS');
+  assert.ok(r.reasons.some((x) => x.outcome === 'FAILED' && x.stage === 'metadata' && /package\.json/.test(x.why)), JSON.stringify(r.reasons));
 });
 
 test('live pipeline: --env-variants adds a NODE_ENV=production load run, which catches a production-only payload', live, async () => {
