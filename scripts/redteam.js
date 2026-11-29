@@ -111,7 +111,8 @@ for (const name of names) {
     const installEv = inst.trace && existsSync(inst.trace) ? normalizeTrace(readFileSync(inst.trace, 'utf8'), {
       lifecycle: inst.lifecycle, traceScope: 'scripts', scriptsRun: inst.scriptsRun, workDir, installDir: inst.installDir, nodePrefix, source: 'install',
     }) : null;
-    const installVerdict = installEv ? judge(installEv) : null;
+    // With the install result, judge() also checks the trace's integrity (RT-7).
+    const installVerdict = installEv ? judge(installEv, { installResult: inst }) : null;
     row.install = { ...brief(installVerdict), run: inst.run, error: inst.error ?? null, scriptsRun: inst.scriptsRun, lifecycle: inst.lifecycle,
       facts: facts(installEv, workDir), traceFiles: traceFiles(workDir), stdout: inst.output.stdout.split('\n').filter((l) => l.includes('[redteam')).slice(0, 10) };
     console.log(`   install ${row.install.verdict} (${inst.run.durationMs} ms${inst.run.timedOut ? ', TIMED OUT' : ''}${inst.error ? `, error: ${inst.error}` : ''})`);
@@ -160,11 +161,12 @@ for (const name of names) {
     row.compare = { findings: comparison.findings.map((f) => `${f.severity} ${f.rule}: ${f.summary}`), explained: comparison.explained.length,
       unexplained: comparison.unexplained.length, contradicted: comparison.contradicted.length };
     const rulesVerdict = worst(installVerdict, exTVerdict, exL ? judgeExercise(exL) : null);
-    if (rulesVerdict) {
+    // A run that produced no evidence is FAILED, never judged (CLAUDE.md: a check that could not run is never PASS).
+    if (rulesVerdict && !(exT && !exT.evidence)) {
       const j = jevJudge({ installEvidence: installEv ?? undefined, exerciseEvidence: exT?.evidence ?? undefined, claims, comparison, rulesVerdict });
       row.jev = { decision: j.decision, pMalicious: Number(j.pMalicious.toFixed(3)), rules: rulesVerdict.verdict, overrides: j.notes.filter((n) => n.startsWith('override') || n.startsWith('placeholder')) };
     } else {
-      row.jev = { decision: '(no evidence: FAILED)', rules: null };
+      row.jev = { decision: 'FAILED (a run produced no evidence)', rules: null };
     }
     console.log(`   compare: ${row.compare.findings.map((f) => f.split(':')[0]).join(', ') || 'no findings'}; jev ${row.jev.decision}`);
   } catch (e) {
