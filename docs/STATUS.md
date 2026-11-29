@@ -29,6 +29,7 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 ### Done since the last handoff (Adam + Claude, 2026-11-28)
 - **`taster check`** (PR #12): whole-project check before `npm i`. Design, decisions, contract change and open questions for Petr: **`docs/design-taster-check.md`**. Screenshots of a fresh-machine run: `demo-files/`.
 - **Contract change:** `PackageSource` gains `{ kind: 'project', dir }`. Tarball installs are unchanged.
+- **Contract change (Verdict):** `Verdict.verdict` gains `UNKNOWN` (failed install, nothing found). `judge(evidence, install)` now *requires* the install outcome, `{ ok, reason? }`, built with `installOutcome(installResult)`; it throws without it, on purpose. `taster check` maps UNKNOWN to FAILED (exit 3). Anything new that calls `judge()` must pass the second argument.
 - **README** now lists every apt package a bare Ubuntu 24.04 needs (PR #11). It was missing `strace` and `unzip`.
 - **WSL2 results** recorded above and under Known weaknesses.
 - **Still next for Adam:** Chunk A below, starting with `docs/design-claims.md`.
@@ -101,7 +102,6 @@ Each is real, understood and either planned for Week 6 or waiting on data. Do no
 | **`/home` is visible inside the sandbox** (the nvm install is mounted read-only); `inheritDefaultEnvironment: true` passes MXC's default environment. | Hardening to check: mount node under a neutral path; confirm what the environment contains. |
 | **Prompt injection** through package text into the agent (stage 3). | Expected Week 6 attack. |
 | **DNS names invisible on WSL2.** WSL2's resolver is `10.255.255.254` (not loopback), so inside the sandbox the UDP `connect()` fails with ENETUNREACH and no query is ever sent: nothing to decode. Only the `connect` to `:53` is seen (NETWORK_OUT). On a VM with `127.0.0.53` the query is sent and decoded. | Idea: give the sandbox a loopback stub resolver (or point resolv.conf at 127.0.0.1) so queries always leave the process and can be read. |
-| **`demo.js` prints SAFE when the install crashed** (e.g. strace missing: exit 127, empty trace). | `taster check` already returns FAILED in that case (tested). The demo path and `judge()` should get the same rule. |
 | **`taster check` limits.** Install-time only; git and workspace (`link`) dependencies are refused; host-side downloads ignore the user's `~/.npmrc` (private registries); 120 s sandbox timeout untested on big trees. | Measure on real projects; add `--timeout` if needed. |
 | **Install-stage detection cannot see packages with no install script.** 13 of the 30 drawn malicious samples declare no `preinstall`/`install`/`postinstall`; they attack when `require()`d. | Not a bug, it is stage 4's job (the exercise run). The report must split detection by "declares an install script", or the rules will look worse than they are. |
 | **Campaigns spread across names cluster in the draw.** "One sample per name" cannot see that three differently named drawn samples share one Next.js template with the same extra `auto.js` file (from the file listing only; `auto.js` was not opened). | Known limit of the draw. Consider de-duplicating by content hash or file-list fingerprint before scaling the sample up. |
@@ -116,6 +116,7 @@ Each is real, understood and either planned for Week 6 or waiting on data. Do no
 
 ## Decisions already made (and why)
 
+- **`judge()` never says SAFE for a failed install.** It requires the install outcome (`installOutcome(installResult)`): a failed install with nothing found is `UNKNOWN` (no evidence either way; `taster check` maps it to FAILED), while findings still win over a failed install (malware often breaks the install it rides on). Added after Adam found `demo.js` printing SAFE on a crashed install; fixed at the source so the demo, `taster check` and the evaluation runner share one rule. Contract change: `Verdict.verdict` gains `UNKNOWN`.
 - **Severity tiers, not scores.** Explainable in a sentence each; no weights to tune blindly.
 - **Blocked credential attempts are HIGH.** Intent is the same; no install script has a reason to read your SSH key.
 - **`lifecycle:unknown` is judged, never ignored.** Fail loud.

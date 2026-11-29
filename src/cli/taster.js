@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installPackage } from '../install/install.js';
 import { normalizeTrace } from '../trace/normalize.js';
-import { judge } from '../verdict/verdict.js';
+import { installOutcome, judge } from '../verdict/verdict.js';
 
 export const EXIT = { PASS: 0, BLOCKED: 1, REVIEW: 2, FAILED: 3 };
 
@@ -35,7 +35,7 @@ const VERDICT_COLOR = { MALICIOUS: red, SUSPICIOUS: yellow, SAFE: green };
  */
 export function outcome({ installError, traced, verdict }) {
   if (verdict?.verdict === 'MALICIOUS') return 'BLOCKED';
-  if (installError || !traced || !verdict) return 'FAILED';
+  if (installError || !traced || !verdict || verdict.verdict === 'UNKNOWN') return 'FAILED';
   if (verdict.verdict === 'SUSPICIOUS') return 'REVIEW';
   return 'PASS';
 }
@@ -79,7 +79,7 @@ async function check(dir, { json }) {
       lifecycle: result.lifecycle, traceScope: 'scripts', scriptsRun: result.scriptsRun, workDir,
       installDir: result.installDir, nodePrefix: dirname(dirname(process.execPath)), source: 'install',
     });
-    verdict = judge(evidence);
+    verdict = judge(evidence, installOutcome(result));
     writeFileSync(join(workDir, 'evidence.json'), JSON.stringify(evidence, null, 2));
     writeFileSync(join(workDir, 'verdict.json'), JSON.stringify(verdict, null, 2));
   }

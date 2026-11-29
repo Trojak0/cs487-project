@@ -136,6 +136,10 @@ test('outcome: malicious wins even if the install then failed; suspicious asks f
   assert.deepEqual(EXIT, { PASS: 0, BLOCKED: 1, REVIEW: 2, FAILED: 3 });
 });
 
+test('outcome: an UNKNOWN verdict (judge saw a failed install and found nothing) is FAILED, never PASS', () => {
+  assert.equal(outcome({ installError: undefined, traced: true, verdict: V('UNKNOWN') }), 'FAILED');
+});
+
 test('findings from an unidentified script get their own row instead of disappearing', () => {
   const rows = findingsByScript(
     [{ pid: 1, package: 'esbuild', event: 'postinstall' }],

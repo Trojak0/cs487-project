@@ -56,9 +56,18 @@ test('Evidence survives a JSON round trip unchanged (no Sets, Maps or undefined)
 });
 
 test('a Verdict has exactly the documented shape and also survives JSON', () => {
-  const v = judge(ev);
+  const v = judge(ev, { ok: true });
   assert.ok(v.findings.length > 0);
   assert.deepEqual(Object.keys(v).sort(), [...VERDICT_SHAPE.top].sort());
   for (const f of v.findings) assert.deepEqual(Object.keys(f).sort(), [...VERDICT_SHAPE.finding].sort());
   assert.deepEqual(JSON.parse(JSON.stringify(v)), v);
+});
+
+test('an UNKNOWN Verdict has the same documented shape and survives JSON', () => {
+  const v = judge(ev, { ok: false, reason: 'npm exited with code 127' });
+  assert.ok(['UNKNOWN', 'MALICIOUS', 'SUSPICIOUS'].includes(v.verdict));
+  const clean = judge({ ...ev, processes: [], files: [], network: [], dns: [] }, { ok: false, reason: 'x' });
+  assert.equal(clean.verdict, 'UNKNOWN');
+  assert.deepEqual(Object.keys(clean).sort(), [...VERDICT_SHAPE.top].sort());
+  assert.deepEqual(JSON.parse(JSON.stringify(clean)), clean);
 });
