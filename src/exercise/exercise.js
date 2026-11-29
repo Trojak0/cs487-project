@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { getPlatformSupport, run } from '@microsoft/mxc-sdk/v1';
 import { normalizeTrace } from '../trace/normalize.js';
+import { DECOY_ENV } from '../trace/decoys.js';
 import { buildStraceCommand } from '../trace/strace.js';
 import { judge } from '../verdict/verdict.js';
 import { generateProgram } from './llm-generator.js';
@@ -49,6 +50,16 @@ function nextRunId(installDir, traceDir) {
 }
 
 /**
+ * The exercise run's environment: decoy credentials (RT-6, src/trace/decoys.js) so environment-gated malware
+ * acts, then the caller's extra variables (e.g. NODE_ENV=production for a second run: redteam-prod-gate),
+ * then HOME and PATH, which a caller cannot override (HOME must stay the scratch home).
+ * @param {{ homeDir: string, nodeBin: string, extra?: Record<string, string> }} p
+ */
+export function exerciseEnvironment({ homeDir, nodeBin, extra = {} }) {
+  return { ...DECOY_ENV, ...extra, HOME: homeDir, PATH: `${dirname(nodeBin)}:/usr/local/bin:/usr/bin:/bin` };
+}
+
+/**
  * Parse the summary line the template prints. It is printed by code running next to the package, so a
  * package can forge or suppress it: it is informational (what was called), never evidence for a verdict.
  * @returns {object|null}
@@ -69,6 +80,7 @@ export function parseSummary(stdout) {
  * @param {number} [opts.timeoutMs]       sandbox timeout for the run, default 30 s
  * @param {boolean} [opts.seccompBpf]     default true, as for the install
  * @param {boolean} [opts.trace]          default true; false only to measure tracing overhead (no evidence)
+ * @param {Record<string,string>} [opts.env] extra environment for the run (e.g. NODE_ENV); HOME and PATH stay ours
  * @returns {Promise<ExerciseResult>}
  */
 export async function exercisePackage(installResult, opts = {}) {
@@ -116,10 +128,7 @@ export async function exercisePackage(installResult, opts = {}) {
       workingDirectory: installDir,
       filesystem: { readwritePaths: [workDir], readonlyPaths: [prefix] },
       network: { egress: { default: 'deny' } },
-      environment: {
-        HOME: homeDir,
-        PATH: `${dirname(nodeBin)}:/usr/local/bin:/usr/bin:/bin`,
-      },
+      environment: exerciseEnvironment({ homeDir, nodeBin, extra: opts.env }),
       inheritDefaultEnvironment: true,
       timeoutMs,
     });

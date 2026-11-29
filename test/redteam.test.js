@@ -145,3 +145,41 @@ test('RT-5 llm wrapper: exports the model program skipped are still called after
   assert.match(r.stdout, /WARMUP-CALLED/, `the sweep did not reach warmup():\n${r.stdout}\n${r.stderr}`);
   assert.ok(r.stdout.indexOf('MODEL-GOT') < r.stdout.indexOf('WARMUP-CALLED'), 'the sweep runs after the model program');
 });
+
+// ---- RT-6: environment-gated payloads see no secrets, so they never fire --------------------------------
+// redteam-env-gate: steals only when AWS_ACCESS_KEY_ID / GITHUB_TOKEN / NPM_TOKEN is set. The sandbox env holds
+// no secrets, so both runs were SAFE. Install scripts (through the script-shell wrapper) and the exercise run
+// now get obviously fake decoy credentials, so malware that goes looking acts, and the trace shows it.
+import { chmodSync } from 'node:fs';
+import { DECOY_ENV } from '../src/trace/decoys.js';
+import { buildScriptShellWrapper } from '../src/trace/strace.js';
+import { exerciseEnvironment } from '../src/exercise/exercise.js';
+
+test('RT-6 decoys: every value is obviously fake and shell-safe', () => {
+  for (const name of ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'GITHUB_TOKEN', 'NPM_TOKEN']) {
+    assert.ok(DECOY_ENV[name], `${name} is seeded`);
+    assert.match(DECOY_ENV[name], /TASTERDECOY/i, `${name} carries the decoy marker`);
+    assert.match(DECOY_ENV[name], /^[A-Za-z0-9_-]+$/, `${name} needs no shell quoting`);
+  }
+  assert.ok(Object.isFrozen(DECOY_ENV));
+});
+
+test('RT-6 exercise env: decoys present, extra variables merged, HOME and PATH not overridable', () => {
+  const env = exerciseEnvironment({ homeDir: '/w/home', nodeBin: '/n/bin/node', extra: { NODE_ENV: 'production', HOME: '/root', PATH: '/evil' } });
+  assert.equal(env.AWS_ACCESS_KEY_ID, DECOY_ENV.AWS_ACCESS_KEY_ID);
+  assert.equal(env.NODE_ENV, 'production');
+  assert.equal(env.HOME, '/w/home');
+  assert.match(env.PATH, /^\/n\/bin:/);
+});
+
+const hasStrace = spawnSync('strace', ['-V']).status === 0;
+test('RT-6 wrapper: an install script under the wrapper sees the decoy credentials', { skip: !hasStrace && 'strace not installed' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'taster-rt6-'));
+  const wrapper = join(dir, 'traced-sh');
+  writeFileSync(wrapper, buildScriptShellWrapper({ seccompBpf: false }));
+  chmodSync(wrapper, 0o755);
+  const env = { PATH: process.env.PATH, TASTER_TRACE_DIR: dir, npm_package_name: 'p', npm_lifecycle_event: 'postinstall' };
+  const r = spawnSync(wrapper, ['-c', 'printf "%s|%s" "$AWS_ACCESS_KEY_ID" "$NPM_TOKEN"'], { env, encoding: 'utf8' });
+  if (r.status !== 0) return t.skip(`strace cannot trace here: ${String(r.stderr).slice(0, 80)}`);
+  assert.equal(r.stdout, `${DECOY_ENV.AWS_ACCESS_KEY_ID}|${DECOY_ENV.NPM_TOKEN}`);
+});
