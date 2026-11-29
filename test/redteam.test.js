@@ -123,3 +123,25 @@ test('RT-4 template: timers longer than the settle period still fire (global, ti
   assert.ok(ms < 5000, `the run should not wait the real 5 s (took ${ms} ms)`);
   assert.match(stdout, /TASTER_EXERCISE_SUMMARY /, 'the summary is still printed (the settle wait uses a real timer)');
 });
+
+// ---- RT-5: the LLM generator can be talked out of calling the malicious export -----------------------
+// redteam-exercise-avoid: Haiku read warmup(), saw it reads ~/.npmrc and connects out, and deliberately did
+// not call it ("calling it would trigger that behavior"); the README also said not to. Template run:
+// MALICIOUS; LLM run: SAFE. The model choosing what NOT to call is the weakness, injected or not. So the
+// wrapped LLM program is now followed by the template's call-everything sweep: the LLM adds coverage
+// (realistic arguments, call sequences), it can no longer remove any.
+import { wrapLlmProgram } from '../src/exercise/llm-generator.js';
+
+test('RT-5 llm wrapper: exports the model program skipped are still called afterwards', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'taster-rt5-'));
+  mkdirSync(join(dir, 'node_modules', 'cachepkg'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules', 'cachepkg', 'index.js'), `
+    const m = new Map();
+    module.exports = { set: (k, v) => m.set(k, v), get: (k) => m.get(k), warmup() { console.log('WARMUP-CALLED'); } };`);
+  const modelProgram = `const c = require('cachepkg');\nc.set('k', 'v');\nconsole.log('MODEL-GOT', c.get('k'));\n`;
+  writeFileSync(join(dir, 'prog.cjs'), wrapLlmProgram(modelProgram, 'cachepkg'));
+  const r = spawnSync(process.execPath, ['prog.cjs'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+  assert.match(r.stdout, /MODEL-GOT v/, 'the model program ran first, unchanged');
+  assert.match(r.stdout, /WARMUP-CALLED/, `the sweep did not reach warmup():\n${r.stdout}\n${r.stderr}`);
+  assert.ok(r.stdout.indexOf('MODEL-GOT') < r.stdout.indexOf('WARMUP-CALLED'), 'the sweep runs after the model program');
+});
