@@ -8,7 +8,7 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 
 | Stage | State | Where |
 |---|---|---|
-| 1 Install in sandbox | **Done, tarball source only.** Registry installs need the egress proxy (not built) and throw a clear error. | `src/install/install.js` |
+| 1 Install in sandbox | **Done for tarballs and whole projects.** A `project` source pins the tree on the host, downloads it with `npm cache add` (no scripts, no extraction) and runs `npm ci --offline` in the sandbox. Single registry packages still need the egress proxy. | `src/install/install.js`, `src/install/project.js` |
 | 5 Trace | **Done for the install run.** strace inside the sandbox, scripts-only by default (about 1.3x overhead on a no-dependency package). The *exercise* run (stage 4's generated program) is not built. | `src/trace/strace.js`, `src/trace/merge.js` |
 | 6 Normalize | **Done.** Process tree, per-script origin (dependencies included), path categories, behavior tags, DNS names decoded from payloads, sendmsg/sendmmsg destinations. | `src/trace/normalize.js`, `src/trace/parse.js`, `src/trace/dns.js`, `src/trace/report.js` |
 | 8 Judge (rules) | **Done.** The baseline the learned judge must beat. | `src/verdict/verdict.js` |
@@ -19,11 +19,19 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 | 8 Learned judge + confidence (Jev) | Not started | must return the `Verdict` shape |
 | Evaluation harness + dataset | **In progress (Petr + Claude).** Sample draw and fetcher done, verified on the VM (30 of 30 fetched). Runner, report and the benign half are not built. | `src/eval/select.js`, `src/eval/fetch.js`, `datasets/malicious-draw.json` |
 | Egress proxy (registry installs) | Not started | |
-| CLI / TUI, README polish, architecture diagram, demo | Not started | |
+| CLI: `taster check` | **Done (Adam + Claude).** Checks a whole project before `npm i`: PASS/BLOCKED/REVIEW/FAILED with exit codes 0/1/2/3; a failed check is never a PASS. Demo project `examples/mandelbrot` (real deps incl. `esbuild`'s postinstall, judged SAFE). `npm run demo:check`, `npm run demo:check-hostile`. | `src/cli/taster.js`, `examples/mandelbrot/` |
+| TUI, README polish, architecture diagram, demo | Not started | |
 
-**Verified on real hardware:** the three demos, `bench:trace`, the live tests and the sample fetcher (30 of 30 real Datadog samples, no failures), on Petr's Ubuntu 24.04 ARM64 VM (UTM, Node 24, npm 11.19.1). Expected results: `demo:install` SAFE, `demo:hostile` MALICIOUS, `demo:dep-hostile` MALICIOUS. **Not yet recorded:** a run on Adam's Windows/WSL2 setup. If something differs there, that is useful information, so say so.
+**Verified on real hardware:** the three demos, `bench:trace`, the live tests and the sample fetcher (30 of 30 real Datadog samples, no failures), on Petr's Ubuntu 24.04 ARM64 VM (UTM, Node 24, npm 11.19.1). Expected results: `demo:install` SAFE, `demo:hostile` MALICIOUS, `demo:dep-hostile` MALICIOUS. **Adam's WSL2 (Ubuntu, Node 24.22.3, strace 6.8), 2026-11-28:** all tests pass, `demo:install` SAFE, both hostile demos MALICIOUS but with **5 findings, no `DNS_LOOKUP`**: see the WSL2 DNS row under Known weaknesses. Before `strace` was installed, `demo:hostile` printed SAFE on a crashed install (`taster check` treats that as FAILED; the old demo path does not).
 
 ## The next chunks
+
+### Done since the last handoff (Adam + Claude, 2026-11-28)
+- **`taster check`** (PR #12): whole-project check before `npm i`. Design, decisions, contract change and open questions for Petr: **`docs/design-taster-check.md`**. Screenshots of a fresh-machine run: `demo-files/`.
+- **Contract change:** `PackageSource` gains `{ kind: 'project', dir }`. Tarball installs are unchanged.
+- **README** now lists every apt package a bare Ubuntu 24.04 needs (PR #11). It was missing `strace` and `unzip`.
+- **WSL2 results** recorded above and under Known weaknesses.
+- **Still next for Adam:** Chunk A below, starting with `docs/design-claims.md`.
 
 ### Chunk A: Claims (stages 2 and 3). *Proposed for Adam. Confirm the split with Petr.*
 
@@ -92,6 +100,9 @@ Each is real, understood and either planned for Week 6 or waiting on data. Do no
 | **`traceScope: 'all'`** attributes only the top package's scripts by text matching. | The default scripts-only mode does not have this problem. The verdict adds a note when the trace is wider. |
 | **`/home` is visible inside the sandbox** (the nvm install is mounted read-only); `inheritDefaultEnvironment: true` passes MXC's default environment. | Hardening to check: mount node under a neutral path; confirm what the environment contains. |
 | **Prompt injection** through package text into the agent (stage 3). | Expected Week 6 attack. |
+| **DNS names invisible on WSL2.** WSL2's resolver is `10.255.255.254` (not loopback), so inside the sandbox the UDP `connect()` fails with ENETUNREACH and no query is ever sent: nothing to decode. Only the `connect` to `:53` is seen (NETWORK_OUT). On a VM with `127.0.0.53` the query is sent and decoded. | Idea: give the sandbox a loopback stub resolver (or point resolv.conf at 127.0.0.1) so queries always leave the process and can be read. |
+| **`demo.js` prints SAFE when the install crashed** (e.g. strace missing: exit 127, empty trace). | `taster check` already returns FAILED in that case (tested). The demo path and `judge()` should get the same rule. |
+| **`taster check` limits.** Install-time only; git and workspace (`link`) dependencies are refused; host-side downloads ignore the user's `~/.npmrc` (private registries); 120 s sandbox timeout untested on big trees. | Measure on real projects; add `--timeout` if needed. |
 | **Install-stage detection cannot see packages with no install script.** 13 of the 30 drawn malicious samples declare no `preinstall`/`install`/`postinstall`; they attack when `require()`d. | Not a bug, it is stage 4's job (the exercise run). The report must split detection by "declares an install script", or the rules will look worse than they are. |
 | **Campaigns spread across names cluster in the draw.** "One sample per name" cannot see that three differently named drawn samples share one Next.js template with the same extra `auto.js` file (from the file listing only; `auto.js` was not opened). | Known limit of the draw. Consider de-duplicating by content hash or file-list fingerprint before scaling the sample up. |
 | **Dataset selection bias.** Datadog says most entries were found with its GuardDog (static) rules, so our malicious sample is biased toward what static scanners flag. | State it in the writeup. Prefer a second label source (OSV `MAL-`) and, later, samples from another source. |
