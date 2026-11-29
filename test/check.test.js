@@ -166,7 +166,8 @@ function projectWith(fixtureName) {
   return dir;
 }
 const runCheck = (dir) => {
-  const r = spawnSync(process.execPath, [CLI, 'check', dir, '--json'], { encoding: 'utf8' });
+  // --no-llm: npm test must never call the live API (the key in .env would otherwise be used).
+  const r = spawnSync(process.execPath, [CLI, 'check', dir, '--json', '--no-llm'], { encoding: 'utf8' });
   return { status: r.status, out: JSON.parse(r.stdout) };
 };
 

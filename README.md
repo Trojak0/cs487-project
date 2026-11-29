@@ -114,28 +114,58 @@ cd path/to/your-project
 taster check && npm ci       # install only if the check passes
 ```
 
-`taster check` installs the project's **whole dependency tree** inside the sandbox, with install scripts turned on and traced, then judges what those scripts did. Your machine never runs any of it.
+`taster check` installs the project's **whole dependency tree** inside the sandbox, with install scripts turned on and traced, then loads and calls each direct dependency in the same sandbox, and judges everything it saw. Your machine never runs any of it.
 
-1. **Pin.** Uses the project's `package-lock.json` (or resolves one with `npm install --package-lock-only`, which runs nothing).
-2. **Download.** `npm cache add` fetches every tarball into a scratch cache, checked against the lockfile's integrity hashes. Nothing is unpacked or run.
-3. **Install in the sandbox.** `npm ci --offline` inside MXC, with no network, with only `package.json` and the lockfile copied in (never `.npmrc` or `.env`). Every install script runs under strace.
-4. **Judge.** The same normalizer and rules as the demos. Each finding names the package and script responsible.
+1. **Pin and download (host, nothing runs).** Uses the project's `package-lock.json` (or resolves one with `npm install --package-lock-only`); `npm cache add` fetches every tarball into a scratch cache, checked against the lockfile's integrity hashes.
+2. **Install in the sandbox.** `npm ci --offline` inside MXC, with no network, with only `package.json` and the lockfile copied in (never `.npmrc` or `.env`). Every install script runs under strace, and the rules judge what it did.
+3. **Metadata** of every installed package: typosquats, a `bin` that shadows `git`, suspicious install-script text.
+4. **Claims:** what each package says it does (Claude reads its README and code for direct dependencies and packages whose install script ran; a deterministic extractor for the rest).
+5. **Exercise** each direct dependency, traced: `require()` it, then call its API (a template program, plus one Claude writes from the README).
+6. **Compare** each package's claims with what it actually did ("works offline", then connects: `CLAIM_CONTRADICTED`).
+7. **Jev**, a learned judge with a calibrated probability, with the explainable rules as its floor. Its weights are a placeholder until there is labeled real data, so today it can only agree with the rules or ask for review.
 
 | Exit code | Result | Meaning |
 |---|---|---|
-| 0 | `PASS` | nothing suspicious ran at install time |
-| 1 | `BLOCKED` | a dependency did something malicious |
-| 2 | `REVIEW` | suspicious behavior; read the findings |
+| 0 | `PASS` | nothing suspicious at install time or on `require()` |
+| 1 | `BLOCKED` | a dependency did something malicious (rules MALICIOUS, at install or in an exercise run) |
+| 2 | `REVIEW` | a person should read the findings (suspicious behavior, a broken claim, an injection attempt, a Jev review) |
 | 3 | `FAILED` | the check could not finish, so this is **not** a pass |
+
+| Flag | Effect |
+|---|---|
+| `--json` | machine-readable result with every stage's output |
+| `--no-llm` | no model calls: static claims and template programs only (also the default without `ANTHROPIC_API_KEY`) |
+| `--fast` | skip the exercise runs: install-time check only |
+| `--deep` | Claude-extracted claims for every installed package |
 
 Try it on the demo project in [`examples/mandelbrot`](examples/mandelbrot/README.md):
 ```bash
-npm run demo:check           # the Mandelbrot project: PASS (esbuild's postinstall is traced and judged SAFE)
-npm run demo:check-hostile   # the same project plus a clean-looking package with a hostile dependency: BLOCKED
+npm run demo:check             # the Mandelbrot project: PASS
+npm run demo:check-hostile     # + a clean-looking package with a hostile dependency: BLOCKED (install-time rules)
+npm run demo:check-require     # + a package that attacks only when require()d: install-time SAFE, BLOCKED by the exercise run
+npm run demo:check-injection   # + a package whose README lies "offline" and talks to the analyser: REVIEW
 ```
-Add `--json` for a machine-readable result.
+Pass flags through with `--`, e.g. `npm run demo:check-require -- --no-llm`.
 
-**Limits today:** only install-time behavior is checked (code that attacks when it is `require()`d needs stage 4); git and workspace (`link`) dependencies are refused with a clear message; downloads use the public registry and ignore your `~/.npmrc`.
+What a finding looks like (from `demo:check-require`, abridged; full runs in [`docs/live-runs/e2e.md`](docs/live-runs/e2e.md)):
+```
+PACKAGE                              INSTALL  EXERCISE       META  CLAIMS/CMP  JEV p
+chalk@6.0.1 (dep)                    -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.44
+esbuild@0.28.2 (dev)                 SAFE     SAFE/SUSP+llm  ok    llm MED     ALLOW 0.00
+taster-require-time-pkg@1.0.0 (dep)  -        MAL/MAL+llm    LOW   llm HIGH    BLOCK 1.00
+
+taster-require-time-pkg@1.0.0  dependencies
+  exercise   load run (require): MALICIOUS
+             [HIGH] CRED_ACCESS: Tried to access credential files (all blocked): .../home/.ssh/id_rsa, .../home/.aws/credentials
+             [HIGH] EXFIL_PATTERN: Touched credential files and also tried to send something out (network or DNS)
+Why:
+  BLOCKED  stage exercise taster-require-time-pkg@1.0.0: load run (require) judged MALICIOUS by the rules (CRED_ACCESS, EXFIL_PATTERN, NETWORK_OUT)
+
+RESULT: BLOCKED  a dependency behaved maliciously. Do not install.
+```
+A run on Mandelbrot takes about 45 s and 2-3 cents of Haiku (23 s and nothing with `--no-llm`); most of the time is the sandboxed exercise runs.
+
+**Limits today:** only direct dependencies are exercised, with made-up arguments, so behavior gated on time, environment, arguments or sandbox detection can stay hidden; an exercise API run's MEDIUM findings (a server listening, a connection) are reported but do not change the outcome by themselves; the Jev model is a placeholder; git and workspace (`link`) dependencies are refused with a clear message; downloads use the public registry and ignore your `~/.npmrc`. Design and reasoning: [`docs/design-taster-check.md`](docs/design-taster-check.md).
 
 ## Notes
 - WSL: clone into the Linux filesystem (`~/`), not `/mnt/c/`.
