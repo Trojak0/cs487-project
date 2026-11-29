@@ -38,7 +38,8 @@ if (result.trace) {
     source: 'install',
   });
   console.log(`\n${renderReport(evidence)}`);
-  const verdict = judge(evidence);
+  // The integrity check (RT-7) reads the per-script logs and sidecars, which only the scripts-only scope writes.
+  const verdict = judge(evidence, traceScope === 'scripts' ? { installResult: result } : {});
   console.log(`\n${renderVerdict(verdict)}`);
   writeFileSync(join(workDir, 'verdict.json'), JSON.stringify(verdict, null, 2));
   writeFileSync(join(workDir, 'evidence.json'), JSON.stringify(evidence, null, 2));

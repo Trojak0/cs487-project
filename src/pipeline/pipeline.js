@@ -275,7 +275,10 @@ export async function checkProject(dir, opts = {}) {
       lifecycle: install.lifecycle, traceScope: 'scripts', scriptsRun: install.scriptsRun, workDir,
       installDir: install.installDir, nodePrefix: dirname(dirname(process.execPath)), source: 'install',
     });
-    projectVerdict = judge(installEvidence);
+    // With the install result, judge() also checks the trace's integrity (RT-7, src/trace/integrity.js): a
+    // script npm announced whose log is gone (TRACE_MISSING) or a log with a NUL hole (TRACE_TAMPERED) is HIGH.
+    // Without it, a postinstall that deleted its own log looked like "no install scripts ran" (findings-redteam #18).
+    projectVerdict = judge(installEvidence, { installResult: install });
     writeFileSync(join(workDir, 'evidence.json'), JSON.stringify(installEvidence, null, 2));
     writeFileSync(join(workDir, 'verdict.json'), JSON.stringify(projectVerdict, null, 2));
   }
@@ -392,7 +395,10 @@ export async function checkProject(dir, opts = {}) {
   timings.compare = elapsed(t);
   t = Date.now();
   for (const p of pkgs) {
-    p.rules = { install: judge(p.installEvidence), exercise: p.exercise.verdict };
+    // Integrity findings that name this package's own script (TRACE_MISSING) belong to it too, so its row,
+    // its details and Jev's rules floor show them; TRACE_TAMPERED names no package and stays project-wide.
+    const ownIntegrity = (projectVerdict?.findings ?? []).filter((f) => /^TRACE_/.test(f.rule) && ownScripts(p.scriptNames)(f.origin));
+    p.rules = { install: mergeVerdicts([judge(p.installEvidence), ownIntegrity.length ? { verdict: 'MALICIOUS', findings: ownIntegrity, notes: [] } : null]), exercise: p.exercise.verdict };
     // The rules baseline Jev wraps: what the explainable rules DECIDE about this package (install scripts, the
     // load run, a MALICIOUS API run), so "Jev agrees with the rules" means with the same floor the outcome uses.
     p.rules.decisive = decisiveRules({ install: p.rules.install, runs: p.exercise.runs });

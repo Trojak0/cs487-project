@@ -72,7 +72,9 @@ const metaFindings = (p) => (p.metadata?.findings ?? []).filter((f) => f.severit
 
 /** The per-package table cells. Exported for tests. */
 export function packageRow(p) {
-  const install = p.scriptsRan.length ? SHORT[p.rules?.install?.verdict] ?? '?' : '-';
+  // '-' only when nothing ran AND the rules found nothing: a script whose trace was deleted (TRACE_MISSING) is
+  // not in scriptsRan, and must not look like a package without install scripts.
+  const install = p.scriptsRan.length || p.rules?.install?.findings.length ? SHORT[p.rules?.install?.verdict] ?? '?' : '-';
   let exercise = '-';
   if (p.exercise.skipped === '--fast') exercise = 'skipped';
   else if (p.exercise.runs.length) {
@@ -107,12 +109,16 @@ export function renderReport(r, o = {}) {
   const log = (s = '') => out.push(s);
   const inst = r.install;
   log(`\n${inst.packages} packages installed (stage 1 took ${secs(r.timings.install)}), lockfile sha256 ${r.project.sha256.slice(0, 12)}...`);
-  if (!inst.scriptsRun.length) log('No install scripts ran, so nothing executed at install time.');
+  const untraced = (inst.verdict?.findings ?? []).filter((f) => f.rule === 'TRACE_MISSING').length;
+  if (untraced) log(`${untraced} install script(s) ran with no trace left (TRACE_MISSING: the log was deleted); see the findings below.`);
+  else if (!inst.scriptsRun.length) log('No install scripts ran, so nothing executed at install time.');
   else log(`${inst.scriptsRun.length} install script(s) ran: ${inst.scriptsRun.map((s) => printable(`${s.package ?? 'unknown'} ${s.event ?? ''}`.trim())).join(', ')}`);
   if (inst.verdict) log(`Install-time rules verdict for the whole tree (stages 1+6+8a, what \`taster check --fast\` decides on): ${color(SHORT[inst.verdict.verdict], inst.verdict.verdict)}`);
 
   // Install-script findings that belong to no installed package: 'lifecycle:unknown', or the project's own scripts.
-  const owned = new Set(r.packages.flatMap((p) => (p.scriptNames ?? [p.name]).flatMap((n) => p.scriptsRan.map((e) => `lifecycle:${n}:${e}`))));
+  // Also every origin a package's own rules already show (a TRACE_MISSING names a script that is not in scriptsRan).
+  const owned = new Set([...r.packages.flatMap((p) => (p.scriptNames ?? [p.name]).flatMap((n) => p.scriptsRan.map((e) => `lifecycle:${n}:${e}`))),
+    ...r.packages.flatMap((p) => (p.rules?.install?.findings ?? []).map((f) => f.origin))]);
   const loose = (inst.verdict?.findings ?? []).filter((f) => !owned.has(f.origin));
   if (loose.length) {
     log(bold('\nInstall-script findings not tied to an installed package:'));

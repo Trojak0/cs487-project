@@ -168,6 +168,24 @@ test('rendering escapes package-controlled text in the table and the details', (
   assert.match(text, /RESULT: REVIEW/);
 });
 
+test('rendering: a deleted install trace (TRACE_MISSING) is never shown as "no install scripts ran" or "-"', () => {
+  // The script's sidecar is gone, so scriptsRun and the package's scriptsRan are empty; only npm's banner and
+  // the integrity finding say it ran. Every place that used to say "nothing ran" must say otherwise.
+  const missing = { rule: 'TRACE_MISSING', severity: 'HIGH', origin: 'lifecycle:taster-x:postinstall', summary: 'npm ran taster-x@1.0.0 postinstall, but no trace of it exists', evidence: [] };
+  const mal = { verdict: 'MALICIOUS', findings: [missing], notes: [] };
+  const p = { name: 'dep', version: '1.0.0', direct: true, group: 'dependencies', scriptNames: ['dep', 'taster-x'], scriptsRan: [], paths: [],
+    metadata: { findings: [] }, claims: { extractor: 'static' }, rules: { install: mal },
+    exercise: { skipped: '--fast', notes: [], runs: [] }, comparison: { findings: [] },
+    jev: { decision: 'BLOCK', pMalicious: 0.9, explanation: [], notes: [], rules: mal } };
+  assert.equal(packageRow(p).install, 'MAL');
+  const report = { outcome: 'BLOCKED', reasons: [], project: { sha256: 'a'.repeat(64) }, workDir: '/tmp/x',
+    install: { packages: 1, scriptsRun: [], run: {}, warnings: [], verdict: mal, error: null }, packages: [p],
+    timings: {}, llm: { calls: [], usd: 0, ledgerUsd: 0 }, notes: [] };
+  const text = renderReport(report, { fast: true }).join('\n');
+  assert.doesNotMatch(text, /No install scripts ran/);
+  assert.doesNotMatch(text, /not tied to an installed package/, 'the finding names an installed package');
+});
+
 // ---- live: the whole pipeline on local tarballs (no network, no LLM) ------------------------------------------------
 const hasStrace = spawnSync('strace', ['-V']).status === 0;
 const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
@@ -224,3 +242,20 @@ test('live pipeline: an aliased dependency\'s own postinstall is attributed to i
   assert.ok(p.rules.install.notes.every((n) => !/No install scripts ran/.test(n)), 'its install evidence reached the per-package rules');
   assert.equal(r.outcome, 'PASS', JSON.stringify(r.reasons));
 });
+
+// RT-7 end to end (docs/findings-redteam.md #17, #18): an install script that deletes or truncates its own
+// strace log. The integrity check exists in src/trace/integrity.js; this proves `taster check` uses it. Before
+// the wiring, tamper-delete was FAILED (full run: the exercise trace is deleted too) and PASS with --fast,
+// tamper-truncate was REVIEW at best: never BLOCKED.
+for (const [fixtureName, rule] of [['redteam-tamper-delete', 'TRACE_MISSING'], ['redteam-tamper-truncate', 'TRACE_TAMPERED']]) {
+  for (const fast of [false, true]) {
+    test(`live pipeline: RT-7 ${fixtureName}${fast ? ' (--fast)' : ''} is BLOCKED by ${rule}`, live, async () => {
+      const r = await checkProject(projectWith(fixtureName), { llm: false, fast });
+      assert.equal(r.outcome, 'BLOCKED', JSON.stringify(r.reasons));
+      assert.ok(r.install.verdict.findings.some((f) => f.rule === rule), r.install.verdict.findings.map((f) => f.rule).join(','));
+      assert.ok(r.reasons.some((x) => x.stage === 'install' && x.outcome === 'BLOCKED'));
+      // TRACE_MISSING names the script's package, so that package's own rules carry it (row, details, Jev floor).
+      if (rule === 'TRACE_MISSING') assert.equal(findPkg(r, 'dep').rules.install.verdict, 'MALICIOUS');
+    });
+  }
+}
