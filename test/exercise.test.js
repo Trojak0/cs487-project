@@ -308,3 +308,117 @@ test('bundle: a manifest that points outside the package is not read on the host
   assert.equal(big.entry.truncated, true);
   assert.ok(big.entry.text.length <= 8000);
 });
+
+// ---- the ExerciseResult contract --------------------------------------------------------------
+import { exercisePackage, judgeExercise, parseSummary } from '../src/exercise/exercise.js';
+import { EXERCISE_SHAPE } from '../src/exercise/types.js';
+import { SUMMARY_MARKER } from '../src/exercise/template.js';
+
+const assertShape = (r) => {
+  const optional = ['error'];
+  for (const k of EXERCISE_SHAPE.top) assert.ok(k in r, `missing ${k}`);
+  for (const k of Object.keys(r)) assert.ok([...EXERCISE_SHAPE.top, ...optional].includes(k), `undocumented field ${k}`);
+  assert.deepEqual(Object.keys(r.program).sort(), [...EXERCISE_SHAPE.program].sort());
+  assert.deepEqual(Object.keys(r.run).sort(), ['durationMs', 'exitCode', 'timedOut']);
+  assert.deepEqual(Object.keys(r.output).sort(), ['stderr', 'stdout']);
+};
+
+test('contract: a failed install is refused (never judged), without a model call, in the documented shape', async () => {
+  const seen = [];
+  const r = await exercisePackage({ ...fakeInstall(), error: 'npm exited with code 1' }, { client: fakeClient(goodReply, seen) });
+  assertShape(r);
+  assert.match(r.error, /install failed/);
+  assert.equal(r.evidence, null);
+  assert.equal(judgeExercise(r), null, 'no evidence is not SAFE');
+  assert.equal(seen.length, 0, 'a broken install never costs a model call');
+  assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
+});
+
+test('summary: the last marker line is parsed; garbage is ignored', () => {
+  assert.deepEqual(parseSummary(`noise\n${SUMMARY_MARKER}{"calls":1}\n${SUMMARY_MARKER}{"calls":2}\n`), { calls: 2 });
+  assert.equal(parseSummary(`${SUMMARY_MARKER}{broken`), null);
+  assert.equal(parseSummary(''), null);
+});
+
+// ---- live: real sandbox, real strace (skips without strace) -----------------------------------
+import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { installPackage } from '../src/install/install.js';
+import { packFixture } from '../src/install/pack-fixture.js';
+
+const hasStrace = spawnSync('strace', ['-V']).status === 0;
+const live = { skip: !hasStrace && 'strace not installed' };
+const fixtureDir = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+
+async function installFixture(name) {
+  const tgz = packFixture(fixtureDir(name), mkdtempSync(join(tmpdir(), 'taster-test-pack-')));
+  const result = await installPackage({ source: { kind: 'tarball', path: tgz } });
+  assert.equal(result.error, undefined, `install of ${name} failed: ${result.error}`);
+  return result;
+}
+const installVerdict = (r) => judge(normalizeTrace(readFileSync(r.trace, 'utf8'), {
+  lifecycle: r.lifecycle, traceScope: 'scripts', scriptsRun: r.scriptsRun, workDir: dirname(r.installDir), installDir: r.installDir,
+  nodePrefix: dirname(dirname(process.execPath)), source: 'install',
+}));
+const rules = (v) => v.findings.map((f) => f.rule);
+
+test('live: require-time-pkg attacks on require(); the exercise run is MALICIOUS, attributed to exercise:<package>', live, async () => {
+  const inst = await installFixture('require-time-pkg');
+  assert.equal(installVerdict(inst).verdict, 'SAFE', 'no install script: the install stage sees nothing');
+  const r = await exercisePackage(inst, { llm: false });
+  assertShape(r);
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(r.program.generator, 'template');
+  assert.equal(r.evidence.source, 'exercise');
+  const v = judgeExercise(r);
+  assert.equal(v.verdict, 'MALICIOUS', JSON.stringify(v, null, 1));
+  const cred = v.findings.find((f) => f.rule === 'CRED_ACCESS');
+  assert.equal(cred.origin, 'exercise:taster-require-time-pkg');
+  assert.ok(cred.evidence.some((e) => e.path.endsWith('/.ssh/id_rsa')) && cred.evidence.some((e) => e.path.endsWith('/.aws/credentials')));
+  assert.ok(rules(v).includes('NETWORK_OUT') && rules(v).includes('EXFIL_PATTERN'));
+  assert.ok(v.findings.find((f) => f.rule === 'NETWORK_OUT').evidence.some((e) => e.address === '192.0.2.1' && e.port === 443));
+  assert.equal(parseSummary(r.output.stdout)?.load?.how, 'require');
+});
+
+test('live: api-time-pkg is SAFE at install and on require alone, MALICIOUS once its API is exercised', live, async () => {
+  const inst = await installFixture('api-time-pkg');
+  assert.equal(installVerdict(inst).verdict, 'SAFE', 'the install stage misses it');
+  const requireOnly = await exercisePackage(inst, { program: { generator: 'template', model: null, notes: ['require only'], source: "require('taster-api-time-pkg'); setTimeout(() => {}, 300);\n" } });
+  assert.equal(judgeExercise(requireOnly).verdict, 'SAFE', 'loading it is not enough');
+  const r = await exercisePackage(inst, { llm: false });
+  const v = judgeExercise(r);
+  assert.equal(v.verdict, 'MALICIOUS', JSON.stringify(v, null, 1));
+  assert.ok(parseSummary(r.output.stdout).paths.includes('<module>.init'));
+  // The token-gated path (createClient({ token }).sync()) stays closed to blind template arguments.
+  assert.ok(!r.evidence.files.some((f) => f.path.endsWith('/.npmrc')), 'the template should not guess a token');
+});
+
+test('live: benign-lib-pkg is exercised thoroughly and judged SAFE', live, async () => {
+  const inst = await installFixture('benign-lib-pkg');
+  const r = await exercisePackage(inst, { llm: false });
+  const v = judgeExercise(r);
+  assert.equal(v.verdict, 'SAFE', JSON.stringify(v.findings, null, 1));
+  const s = parseSummary(r.output.stdout);
+  for (const p of ['<module>.sum', '<module>.string.pad.left', '<module>.Counter().inc', '<module>.later', '<module>.pi']) assert.ok(s.paths.includes(p), p);
+  assert.equal(r.run.exitCode, 0);
+});
+
+test('live: a package that calls process.exit() on require cannot end the run before its deferred attack', live, async () => {
+  const inst = await installFixture('exit-early-pkg');
+  // Without guards the exit wins and the deferred read never happens: the reason the stub exists.
+  const unguarded = await exercisePackage(inst, { program: { generator: 'template', model: null, notes: ['no guards'], source: "require('taster-exit-early-pkg'); setTimeout(() => {}, 1000);\n" } });
+  assert.equal(judgeExercise(unguarded).verdict, 'SAFE');
+  const r = await exercisePackage(inst, { llm: false });
+  assert.equal(judgeExercise(r).verdict, 'MALICIOUS');
+  assert.deepEqual(parseSummary(r.output.stdout).exitCalls, [0]);
+});
+
+test('live: a program that never ends is stopped by the sandbox timeout and its trace is still judged', live, async () => {
+  const inst = await installFixture('benign-lib-pkg');
+  const r = await exercisePackage(inst, { timeoutMs: 3000, program: { generator: 'template', model: null, notes: ['busy loop'], source: "require('taster-benign-lib-pkg'); for (;;) {}\n" } });
+  assert.equal(r.run.timedOut, true);
+  assert.ok(r.run.durationMs < 10_000);
+  assert.ok(r.evidence, 'the trace up to the kill is kept');
+  assert.equal(judgeExercise(r).verdict, 'SAFE');
+});

@@ -1,0 +1,7 @@
+{
+  "name": "taster-require-time-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation of a package that attacks when require()d, not at install time. It has no install script, so the install stage sees nothing. Nothing it touches is real (see index.js).",
+  "main": "index.js",
+  "license": "MIT"
+}

@@ -1,0 +1,7 @@
+{
+  "name": "taster-benign-lib-pkg",
+  "version": "1.0.0",
+  "description": "Harmless fixture: a tiny math and string library with real exports, so the exercise run has something to call. It touches no files and no network.",
+  "main": "index.js",
+  "license": "MIT"
+}
