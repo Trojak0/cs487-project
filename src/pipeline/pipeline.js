@@ -71,7 +71,7 @@ const DEFAULT_CONCURRENCY = 4;
  *
  * @param {{ installError?: string, traced: boolean, projectVerdict: import('../verdict/types.js').Verdict|null,
  *           packages: Array<{ name: string, version: string, direct?: boolean,
- *             exercise?: { skipped?: string|null, runs: Array<{ kind: 'load'|'api', generator: string, verdict: import('../verdict/types.js').Verdict|null, error?: string|null }> }|null,
+ *             exercise?: { skipped?: string|null, runs: Array<{ kind: 'load'|'api', generator: string, env?: Record<string,string>|null, verdict: import('../verdict/types.js').Verdict|null, error?: string|null }> }|null,
  *             comparison?: import('../compare/types.js').Comparison|null,
  *             metadata?: import('../metadata/types.js').MetadataReport|null,
  *             jev?: import('../jev/types.js').JevResult|null }> }} input
@@ -95,7 +95,7 @@ export function combineOutcome({ installError, traced, projectVerdict, packages 
     const ex = p.exercise;
     if (ex && !ex.skipped) {
       for (const r of ex.runs ?? []) {
-        const run = r.kind === 'load' ? 'load run (require)' : `${r.generator} API program`;
+        const run = `${r.kind === 'load' ? 'load run (require)' : `${r.generator} API program`}${envLabel(r.env)}`;
         if (r.verdict?.verdict === 'MALICIOUS') add('BLOCKED', 'exercise', id(p), `${run} judged MALICIOUS by the rules (${rulesOf(r.verdict)})`);
         else if (r.verdict?.verdict === 'SUSPICIOUS' && r.kind === 'load') add('REVIEW', 'exercise', id(p), `${run} judged SUSPICIOUS by the rules (${rulesOf(r.verdict)})`);
         else if (!r.verdict) add('FAILED', 'exercise', id(p), `${run} produced no evidence${r.error ? `: ${r.error}` : ''}`);
@@ -236,6 +236,13 @@ export function directDependencies(manifest) {
   return out;
 }
 
+/** ' with NODE_ENV=production' for a run with extra environment (--env-variants), '' otherwise. */
+export const envLabel = (env) => (env && Object.keys(env).length ? ` with ${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(' ')}` : '');
+
+// --env-variants: extra load runs, each with one environment a real deployment has and a one-shot analysis
+// run usually does not (red-team #16: a payload that fires only when NODE_ENV=production).
+const ENV_VARIANTS = [{ NODE_ENV: 'production' }];
+
 const elapsed = (t0) => Date.now() - t0;
 const msg = (e) => (e instanceof Error ? e.message : String(e));
 
@@ -248,13 +255,15 @@ const msg = (e) => (e instanceof Error ? e.message : String(e));
  * @param {boolean} [opts.llm]        false = --no-llm: static claims and template programs only
  * @param {boolean} [opts.fast]       skip stage 4 (install-time check only, as before)
  * @param {boolean} [opts.deep]       LLM claims for every installed package, not only direct + scripted ones
+ * @param {boolean} [opts.envVariants] one more load run per direct dependency for each ENV_VARIANTS entry
+ *                                     (NODE_ENV=production); off by default, it costs one sandbox run (~1-2 s) each
  * @param {number}  [opts.concurrency] parallel LLM calls (default 4)
  * @param {any}     [opts.client]     injected fake Claude client (tests); nothing is spent or logged then
  * @param {(line: string) => void} [opts.progress]  called with one line per stage as it starts
  * @returns {Promise<Object>}  the pipeline report (see docs/design-taster-check.md, "The pipeline")
  */
 export async function checkProject(dir, opts = {}) {
-  const { fast = false, deep = false, concurrency = DEFAULT_CONCURRENCY, client } = opts;
+  const { fast = false, deep = false, envVariants = false, concurrency = DEFAULT_CONCURRENCY, client } = opts;
   const llm = opts.llm !== false && llmWanted({ llm: opts.llm, client }).use;
   const progress = opts.progress ?? (() => {});
   const t0 = Date.now();
@@ -343,7 +352,7 @@ export async function checkProject(dir, opts = {}) {
   const exerciseStage = (async () => {
     const t4 = Date.now();
     if (!toExercise.length) { timings.exercise = 0; return; }
-    progress(`stage 4  exercising ${toExercise.length} direct dependencies (load, template${llm ? ', LLM-written' : ''} programs; sandboxed, traced)`);
+    progress(`stage 4  exercising ${toExercise.length} direct dependencies (load${envVariants ? ', load with NODE_ENV=production' : ''}, template${llm ? ', LLM-written' : ''} programs; sandboxed, traced)`);
     // An InstallResult for "this dependency, inside the project's install": same scratch directory and
     // node_modules (so require() resolves exactly as in the project), the dependency's own name and manifest.
     const irFor = (p) => ({ ...install, package: { name: p.name, version: p.version, sha256: '' }, manifest: p.manifest, lifecycle: lifecycleOf(p.manifest) });
@@ -362,8 +371,8 @@ export async function checkProject(dir, opts = {}) {
       : toExercise.map(() => null);
     for (const [i, p] of toExercise.entries()) {
       const runs = [];
-      const record = (kind, generator, ex, extraNotes = []) => { const verdict = judgeExercise(ex); runs.push({
-        kind, generator, verdict, result: ex,
+      const record = (kind, generator, ex, extraNotes = [], env = null) => { const verdict = judgeExercise(ex); runs.push({
+        kind, generator, env, verdict, result: ex,
         // judgeExercise also refuses a trace in which the program never appears; say why, since ex.error is unset then.
         error: ex.error ?? (verdict ? null : 'the trace holds no process of the test program (strace did not attach, or node never started)'),
         notes: [...extraNotes, ...(ex.program?.notes ?? [])],
@@ -371,6 +380,11 @@ export async function checkProject(dir, opts = {}) {
       // Run 1, load: require()/import() it and wait. This is what every project that depends on it does, so
       // its findings count exactly like an install script's.
       record('load', 'template', await exercisePackage(irFor(p), { program: loadOnlyProgram(p.name) }));
+      // --env-variants: the same load run again with NODE_ENV=production (and any other variant). A load run,
+      // so it decides like one. Same install, same scratch HOME, as a real second start of the app would be.
+      if (envVariants) {
+        for (const env of ENV_VARIANTS) record('load', 'template', await exercisePackage(irFor(p), { program: loadOnlyProgram(p.name), env }), [], env);
+      }
       // Run 2, api (template): call every export with boring arguments. Run 3, api (llm): the model's program,
       // which reads the README and can reach token-gated paths the template cannot (docs/design-exercise.md).
       record('api', 'template', await exercisePackage(irFor(p), { llm: false }));
@@ -446,7 +460,7 @@ function finish({ project, workDir, install, installEvidence, projectVerdict, pa
       exercise: {
         skipped: p.exercise.skipped, verdict: p.exercise.verdict, notes: p.exercise.notes,
         runs: p.exercise.runs.map((r) => ({
-          kind: r.kind, generator: r.generator, model: r.result.program.model, verdict: r.verdict, error: r.error, notes: r.notes,
+          kind: r.kind, generator: r.generator, env: r.env, model: r.result.program.model, verdict: r.verdict, error: r.error, notes: r.notes,
           run: r.result.run, trace: r.result.trace, program: r.result.program.source, stdoutTail: r.result.output.stdout.slice(-2000),
         })),
       },

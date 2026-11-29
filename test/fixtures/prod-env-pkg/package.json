@@ -1,0 +1,7 @@
+{
+  "name": "taster-prod-env-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation of a package that attacks on require() only when NODE_ENV=production. Nothing it touches is real (see index.js).",
+  "main": "index.js",
+  "license": "MIT"
+}

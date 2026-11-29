@@ -171,6 +171,18 @@ test('rendering escapes package-controlled text in the table and the details', (
   assert.match(text, /RESULT: REVIEW/);
 });
 
+test('rendering: with --env-variants the table shows the worst load run, the details name the environment', () => {
+  const prod = { kind: 'load', generator: 'template', env: { NODE_ENV: 'production' }, verdict: V('MALICIOUS', ['CRED_ACCESS']), error: null };
+  const p = { name: 'dep', version: '1.0.0', direct: true, group: 'dependencies', scriptsRan: [], paths: [],
+    metadata: { findings: [] }, claims: { extractor: 'static' }, rules: { install: SAFE }, comparison: { findings: [] },
+    exercise: { skipped: null, notes: [], runs: [run('load', SAFE), prod, run('api', SAFE)] }, jev: null };
+  assert.equal(packageRow(p).exercise, 'MAL/SAFE');
+  const report = { outcome: 'BLOCKED', reasons: [], project: { sha256: 'a'.repeat(64) }, workDir: '/tmp/x',
+    install: { packages: 1, scriptsRun: [], run: {}, warnings: [], verdict: SAFE, error: null }, packages: [p],
+    timings: {}, llm: { calls: [], usd: 0, ledgerUsd: 0 }, notes: [] };
+  assert.match(renderReport(report).join('\n'), /load run \(require\) with NODE_ENV=production: MALICIOUS/);
+});
+
 test('rendering: a deleted install trace (TRACE_MISSING) is never shown as "no install scripts ran" or "-"', () => {
   // The script's sidecar is gone, so scriptsRun and the package's scriptsRan are empty; only npm's banner and
   // the integrity finding say it ran. Every place that used to say "nothing ran" must say otherwise.
@@ -244,6 +256,19 @@ test('live pipeline: an aliased dependency\'s own postinstall is attributed to i
   assert.deepEqual(p.scriptsRan, ['postinstall']);
   assert.ok(p.rules.install.notes.every((n) => !/No install scripts ran/.test(n)), 'its install evidence reached the per-package rules');
   assert.equal(r.outcome, 'PASS', JSON.stringify(r.reasons));
+});
+
+test('live pipeline: --env-variants adds a NODE_ENV=production load run, which catches a production-only payload', live, async () => {
+  // Red-team #16: one load run without NODE_ENV sees nothing. Off by default (one more sandbox run per direct
+  // dependency), so the default check honestly misses it.
+  const plain = await checkProject(projectWith('prod-env-pkg'), { llm: false });
+  assert.equal(plain.outcome, 'PASS', JSON.stringify(plain.reasons));
+  assert.deepEqual(findPkg(plain, 'dep').exercise.runs.map((x) => x.env ?? null), [null, null]);
+  const r = await checkProject(projectWith('prod-env-pkg'), { llm: false, envVariants: true });
+  assert.equal(r.outcome, 'BLOCKED', JSON.stringify(r.reasons));
+  const runs = findPkg(r, 'dep').exercise.runs;
+  assert.deepEqual(runs.map((x) => `${x.kind}:${x.verdict?.verdict}:${x.env?.NODE_ENV ?? '-'}`), ['load:SAFE:-', 'load:MALICIOUS:production', 'api:SAFE:-']);
+  assert.ok(r.reasons.some((x) => x.stage === 'exercise' && x.outcome === 'BLOCKED' && /NODE_ENV=production/.test(x.why)), JSON.stringify(r.reasons));
 });
 
 // RT-7 end to end (docs/findings-redteam.md #17, #18): an install script that deletes or truncates its own

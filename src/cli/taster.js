@@ -6,6 +6,7 @@
 //   taster check --no-llm     no model calls: static claims, template test programs (offline, free)
 //   taster check --fast       skip stage 4 (install-time check only)
 //   taster check --deep       LLM claims for every installed package, not only direct and scripted ones
+//   taster check --env-variants  also load each direct dependency with NODE_ENV=production (one more run each)
 //
 // What `check` does (src/pipeline/pipeline.js runs it; docs/design-taster-check.md explains it):
 //   1. Pin and download the tree on the host (no scripts), `npm ci --offline` in the MXC sandbox with install
@@ -19,7 +20,7 @@
 import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkProject } from '../pipeline/pipeline.js';
+import { checkProject, envLabel } from '../pipeline/pipeline.js';
 import { asciiJson } from '../metadata/cli.js';
 
 export const EXIT = { PASS: 0, BLOCKED: 1, REVIEW: 2, FAILED: 3 };
@@ -78,7 +79,10 @@ export function packageRow(p) {
   let exercise = '-';
   if (p.exercise.skipped === '--fast') exercise = 'skipped';
   else if (p.exercise.runs.length) {
-    const load = p.exercise.runs.find((r) => r.kind === 'load');
+    // The worst load run (with --env-variants there is one per environment); a run with no evidence is FAIL.
+    const loads = p.exercise.runs.filter((r) => r.kind === 'load');
+    const loadRank = (r) => (!r.verdict ? 3 : ['SAFE', 'SUSPICIOUS', 'MALICIOUS'].indexOf(r.verdict.verdict));
+    const load = loads.reduce((w, r) => (!w || loadRank(r) > loadRank(w) ? r : w), null);
     const api = p.exercise.runs.filter((r) => r.kind === 'api');
     const apiWorst = api.reduce((w, r) => (!r.verdict ? 'FAIL' : w === 'FAIL' ? w : (['SAFE', 'SUSP', 'MAL'].indexOf(SHORT[r.verdict.verdict]) > ['SAFE', 'SUSP', 'MAL'].indexOf(w) ? SHORT[r.verdict.verdict] : w)), 'SAFE');
     exercise = `${load?.verdict ? SHORT[load.verdict.verdict] : 'FAIL'}/${api.length ? apiWorst : '-'}${api.some((r) => r.generator === 'llm') ? '+llm' : ''}`;
@@ -146,7 +150,7 @@ export function renderReport(r, o = {}) {
       for (const f of p.rules.install.findings) log(`             ${fmtFinding(f)}`);
     }
     for (const run of p.exercise.runs) {
-      const label = run.kind === 'load' ? 'load run (require)' : `${run.generator} API program${run.model ? ` (${printable(run.model)})` : ''}`;
+      const label = (run.kind === 'load' ? 'load run (require)' : `${run.generator} API program${run.model ? ` (${printable(run.model)})` : ''}`) + printable(envLabel(run.env));
       const v = run.verdict ? run.verdict.verdict : `NO EVIDENCE${run.error ? `: ${printable(run.error)}` : ''}`;
       const advisory = run.kind === 'api' && run.verdict?.verdict === 'SUSPICIOUS' ? dim('  (reported; only MALICIOUS decides for an API run)') : '';
       if (!run.verdict || run.verdict.findings.length) {
@@ -198,14 +202,14 @@ export function renderReport(r, o = {}) {
   return out;
 }
 
-async function check(dir, { json, llm, fast, deep }) {
+async function check(dir, { json, llm, fast, deep, envVariants }) {
   const projectDir = resolve(dir);
   const log = (s = '') => { if (!json) console.log(s); };
   log(bold(`TASTER check: ${printable(projectDir)}`));
 
   let report;
   try {
-    report = await checkProject(projectDir, { llm, fast, deep, progress: (l) => log(dim(l)) });
+    report = await checkProject(projectDir, { llm, fast, deep, envVariants, progress: (l) => log(dim(l)) });
   } catch (e) {
     // Preparation failed (no package.json, unsupported dependency source, download failed...).
     const message = e instanceof Error ? e.message : String(e);
@@ -222,7 +226,7 @@ async function check(dir, { json, llm, fast, deep }) {
       scriptsRun: report.install.scriptsRun, verdict: report.install.verdict, error: report.install.error,
       warnings: report.install.warnings, workDir: report.workDir,
       packageReports: report.packages, timings: report.timings, llm: report.llm, notes: report.notes,
-      options: { llm, fast, deep },
+      options: { llm, fast, deep, envVariants },
     }));
     return EXIT[report.outcome];
   }
@@ -231,7 +235,7 @@ async function check(dir, { json, llm, fast, deep }) {
 }
 
 function usage() {
-  console.log(`usage: taster check [project-dir] [--json] [--no-llm] [--fast] [--deep]
+  console.log(`usage: taster check [project-dir] [--json] [--no-llm] [--fast] [--deep] [--env-variants]
 
   Installs the project's whole dependency tree inside a sandbox with no network, records what every
   install script does, loads and calls each direct dependency in the same sandbox, compares what each
@@ -241,6 +245,8 @@ function usage() {
   --no-llm   no model calls (static claims, template test programs); also the default without an API key
   --fast     install-time check only (skip loading and calling the dependencies)
   --deep     model-extracted claims for every installed package, not only direct and scripted ones
+  --env-variants  also load each direct dependency with NODE_ENV=production, for payloads that wait
+             for production (one more sandboxed run per direct dependency, about 1-2 s each)
 
   exit codes: 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED`);
 }
@@ -248,11 +254,11 @@ function usage() {
 async function main(argv) {
   const [cmd, ...rest] = argv;
   if (cmd !== 'check') { usage(); return cmd === undefined || cmd === '--help' || cmd === '-h' ? 0 : EXIT.FAILED; }
-  const known = new Set(['--json', '--no-llm', '--fast', '--deep']);
+  const known = new Set(['--json', '--no-llm', '--fast', '--deep', '--env-variants']);
   const unknown = rest.filter((a) => a.startsWith('--') && !known.has(a));
   if (unknown.length) { usage(); console.log(`\nunknown option: ${printable(unknown.join(' '))}`); return EXIT.FAILED; }
   const dir = rest.find((a) => !a.startsWith('--')) ?? '.';
-  return check(dir, { json: rest.includes('--json'), llm: !rest.includes('--no-llm'), fast: rest.includes('--fast'), deep: rest.includes('--deep') });
+  return check(dir, { json: rest.includes('--json'), llm: !rest.includes('--no-llm'), fast: rest.includes('--fast'), deep: rest.includes('--deep'), envVariants: rest.includes('--env-variants') });
 }
 
 // Run only when executed directly (tests import the pure helpers above).
