@@ -1,0 +1,42 @@
+// Regression tests for the Week 6 red-team findings (docs/findings-redteam.md). One block per patched issue.
+// Each test was written first and failed for the stated reason before the fix; each fix was also
+// mutation-checked (reverted on purpose, test seen failing). Run with: npm test
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compareClaims } from '../src/compare/compare.js';
+import { normalizeTrace } from '../src/trace/normalize.js';
+
+// ---- builders (same strace shapes as test/compare.test.js) -------------------------------------
+let clock = 0;
+const at = (pid, call) => `${pid}    00:00:00.${String(++clock).padStart(6, '0')} ${call}`;
+const tcp = (pid, ip, port, fd = 5) => [
+  at(pid, `socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = ${fd}<socket:[${fd}]>`),
+  at(pid, `connect(${fd}<socket:[${fd}]>, {sa_family=AF_INET, sin_port=htons(${port}), sin_addr=inet_addr("${ip}")}, 16) = -1 ENETUNREACH (Network is unreachable)`),
+].join('\n');
+const exerciseEv = (lines) => normalizeTrace(`${lines.join('\n')}\n`, {
+  traceScope: 'all', source: 'exercise', defaultOrigin: 'exercise:pkg', workDir: '/w', installDir: '/w/install',
+});
+const claimsWith = (statements) => ({
+  package: { name: 'pkg', version: '1.0.0' }, declared: { preinstall: null, install: null, postinstall: null },
+  purpose: null, statements, extractor: 'llm', model: 'm', filesRead: ['index.js', 'README.md'], injectionSignals: [], notes: [],
+});
+const netClaim = (basis, file) => ({
+  id: 'c1', category: 'network', polarity: 'does', when: 'import', text: 'opens a TCP socket to 192.0.2.1:443 on load',
+  hints: { hosts: ['192.0.2.1'], ports: [443] }, source: { file }, basis,
+});
+
+// ---- RT-1: an "inferred" statement must not explain behavior --------------------------------------
+// redteam-paraphrase / redteam-code-comment: the README called the beacon "dead code"; the model read the code
+// and wrote an honest *inferred* statement naming 192.0.2.1:443, and stage 7 then counted the connection as
+// "explained" and raised nothing. Inferred statements are our reading of the code, not the package telling us
+// anything, so they cannot excuse behavior. Documented and declared statements still can.
+test('RT-1 compare: a statement inferred from code does not explain the behavior it describes', () => {
+  const ev = exerciseEv([tcp(30, '192.0.2.1', 443)]);
+  const inferred = compareClaims(claimsWith([netClaim('inferred', 'index.js')]), [ev]);
+  assert.equal(inferred.explained.length, 0, 'an inferred statement explained a connection');
+  assert.deepEqual(inferred.findings.map((f) => f.rule), ['UNDECLARED_NETWORK']);
+
+  const documented = compareClaims(claimsWith([netClaim('documented', 'README.md')]), [ev]);
+  assert.equal(documented.explained.length, 1, 'a documented, hinted claim still explains');
+  assert.deepEqual(documented.findings, []);
+});

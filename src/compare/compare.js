@@ -225,7 +225,7 @@ function prepareStatements(claims, notes, home) {
     const hints = s.hints && typeof s.hints === 'object' ? s.hints : {};
     const arr = (k) => (Array.isArray(hints[k]) ? hints[k] : []);
     const when = Object.hasOwn(RUNS_FOR_WHEN, s.when ?? '') ? s.when : 'unspecified';
-    const st = { id, category: s.category, polarity: s.polarity, when, runs: new Set(runs), text: safeText(s.text, 120) };
+    const st = { id, category: s.category, polarity: s.polarity, when, runs: new Set(runs), text: safeText(s.text, 120), basis: s.basis };
 
     // Only the hints that belong to the statement's own category count (a 'process' claim's host hint is noise).
     let given = 0;
@@ -297,6 +297,11 @@ function hintsName(st, b, ctx) {
 function explains(st, b) {
   if (st.polarity !== 'does' || st.category !== b.category || !st.runs.has(b.ref.run)) return false;
   if (b.risk === 'forbidden') return false; // rule 2: never, whatever the claim says
+  // Red-team finding RT-1: an 'inferred' statement is the extractor's own reading of the code, not the package
+  // telling us anything. Letting it explain behavior meant a README that called a beacon "dead code" still got
+  // the beacon "explained", because the model honestly described the code. Only the package's own words
+  // (declared, documented) can excuse what it did.
+  if (st.basis === 'inferred') return false;
   if (!st.hinted) return b.risk === 'low'; // rule 1: a vague claim excuses only low-risk behavior
   const named = hintsName(st, b, { forExplain: true });
   if (!named) return false;
