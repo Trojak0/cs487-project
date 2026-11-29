@@ -191,6 +191,9 @@ function pathMatcher(raw, home) {
   if (typeof raw !== 'string') return null;
   const hint = raw.trim().replace(/\/+$/, '') || raw.trim();
   if (!hint || BROAD_PATHS.has(hint) || /^[~.]?\/?\*/.test(hint) || /^\/\*/.test(hint)) return null;
+  // Each wildcard becomes a regex repetition; many of them in a row backtrack exponentially on a long path
+  // (a hostile claim could stall the stage). Real path hints need one or two.
+  if (hint.length > 200 || (hint.match(/\*+|\?/g) ?? []).length > 3) return null;
   const glob = (s) => s.split(/(\*\*|\*|\?)/).map((part) => (part === '**' ? '.*' : part === '*' ? '[^/]*' : part === '?' ? '[^/]' : part.replace(/[.+^${}()|[\]\\]/g, '\\$&'))).join('');
   const tail = /[*?]/.test(hint) ? '$' : '(?:/.*)?$';
   if (hint.startsWith('~/')) {
@@ -213,14 +216,16 @@ function prepareStatements(claims, notes, home) {
       notes.push(`Statement ${id} was skipped: it does not have a valid category and polarity.`);
       return;
     }
-    let runs = RUNS_FOR_WHEN[s.when];
+    // Object.hasOwn: `when` is hostile text, and 'constructor' or '__proto__' must not resolve to a prototype member.
+    let runs = typeof s.when === 'string' && Object.hasOwn(RUNS_FOR_WHEN, s.when) ? RUNS_FOR_WHEN[s.when] : null;
     if (!runs) {
       runs = ['install', 'exercise'];
       notes.push(`Statement ${id} does not say when it applies (when: ${safeText(s.when, 20)}), so it was checked against both runs.`);
     }
     const hints = s.hints && typeof s.hints === 'object' ? s.hints : {};
     const arr = (k) => (Array.isArray(hints[k]) ? hints[k] : []);
-    const st = { id, category: s.category, polarity: s.polarity, when: s.when, runs: new Set(runs), text: safeText(s.text, 120) };
+    const when = Object.hasOwn(RUNS_FOR_WHEN, s.when ?? '') ? s.when : 'unspecified';
+    const st = { id, category: s.category, polarity: s.polarity, when, runs: new Set(runs), text: safeText(s.text, 120) };
 
     // Only the hints that belong to the statement's own category count (a 'process' claim's host hint is noise).
     let given = 0;
@@ -337,7 +342,7 @@ function buildFindings(claims, statements, behaviors, unexplained, contradictedB
     const bs = contradictedBy.get(st.id);
     if (!bs?.length) continue;
     out.push(finding('CLAIM_CONTRADICTED', 'HIGH',
-      `Claim ${st.id} says it does not do ${st.category} (${st.when ?? 'any time'}): "${st.text}", but it did: ${summaries(bs)}`,
+      `Claim ${st.id} says it does not do ${st.category} (${st.when}): "${st.text}", but it did: ${summaries(bs)}`,
       bs.map((b) => b.ref)));
   }
 

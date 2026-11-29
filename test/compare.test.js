@@ -313,6 +313,22 @@ test('hostile claims objects do not crash the stage', () => {
   assert.deepEqual(unexplainedSummaries(c), ['connect 192.0.2.1:443/tcp']);
 });
 
+test("regression: `when` is looked up as data, not as an object key ('constructor' must not crash or leak into a summary)", () => {
+  const ev = installEvidence([T.tcp('192.0.2.1', 443)]);
+  const c = compareClaims(claimsOf([{ ...stmt('network', 'does-not', 'install', 'offline'), when: 'constructor' }]), [ev]);
+  assert.equal(c.contradicted.length, 1);
+  assert.match(c.findings[0].summary, /\(unspecified\)/);
+});
+
+test('regression: a path hint built to backtrack (many ** segments) is refused, and fast', () => {
+  const ev = installEvidence([T.write(`/home/u/${'a/'.repeat(60)}b`)]);
+  const hint = `/home/${'**/'.repeat(30)}x`;
+  const t0 = performance.now();
+  const c = compareClaims(claimsOf([stmt('filesystem', 'does', 'install', 'writes', { paths: [hint] })]), [ev]);
+  assert.ok(performance.now() - t0 < 500, 'matching must not blow up');
+  assert.ok(c.notes.some((n) => /path hint .* was ignored/.test(n)));
+});
+
 // ---- contract ---------------------------------------------------------------------------------------------------
 test('Comparison has exactly the documented shape, findings have the Verdict Finding shape, and it survives JSON', () => {
   const ev = installEvidence([T.read('/home/u/.ssh/id_rsa', false), T.dns('api.example.com'), T.tcp('192.0.2.1', 443)]);
