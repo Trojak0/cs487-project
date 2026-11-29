@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { getPlatformSupport, run } from '@microsoft/mxc-sdk/v1';
 import { normalizeTrace } from '../trace/normalize.js';
 import { DECOY_ENV } from '../trace/decoys.js';
+import { tamperedLogs } from '../trace/integrity.js';
 import { buildStraceCommand } from '../trace/strace.js';
 import { judge } from '../verdict/verdict.js';
 import { generateProgram } from './llm-generator.js';
@@ -172,5 +173,10 @@ export async function exercisePackage(installResult, opts = {}) {
  */
 export function judgeExercise(result) {
   if (!result?.evidence) return null;
-  return judge(result.evidence);
+  const v = judge(result.evidence);
+  // RT-7: the package can truncate this run's log too (it sits in the writable scratch dir). A deleted log
+  // already gives no evidence (null, FAILED); a truncated one leaves a hole of NUL bytes.
+  const tampered = result.trace ? tamperedLogs([result.trace]) : [];
+  if (!tampered.length) return v;
+  return { ...v, verdict: 'MALICIOUS', findings: [...tampered, ...v.findings] };
 }

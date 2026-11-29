@@ -16,6 +16,7 @@
 // Attempts count as much as successes. The sandbox is the only reason a blocked read of ~/.ssh/id_rsa
 // failed, and the script's intent is the same either way.
 import { basename } from 'node:path';
+import { checkTraceIntegrity } from '../trace/integrity.js';
 
 const isScript = (origin) => typeof origin === 'string' && (origin.startsWith('lifecycle') || origin.startsWith('exercise'));
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
@@ -127,10 +128,14 @@ const ORDER = { HIGH: 0, MEDIUM: 1, LOW: 2 };
 
 /**
  * @param {ReturnType<import('../trace/normalize.js').normalizeTrace>} ev
+ * @param {{ installResult?: import('../install/types.js').InstallResult }} [opts]
+ *   installResult: the install this Evidence came from. When given, the trace's integrity is checked too
+ *   (red-team finding RT-7, src/trace/integrity.js): a script npm announced with no log (TRACE_MISSING) or a
+ *   truncated log (TRACE_TAMPERED) is HIGH. Without it the verdict is exactly as before.
  * @returns {{ verdict: 'SAFE'|'SUSPICIOUS'|'MALICIOUS', findings: Array<{rule:string, severity:string, origin:string, summary:string, evidence:Object[]}>, notes: string[] }}
  */
-export function judge(ev) {
-  const base = RULES.flatMap((rule) => rule(ev));
+export function judge(ev, opts = {}) {
+  const base = [...RULES.flatMap((rule) => rule(ev)), ...(opts.installResult ? checkTraceIntegrity(opts.installResult) : [])];
   const findings = [...base, ...exfilPattern(base)]
     .sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
 
@@ -149,7 +154,7 @@ export function judge(ev) {
   if (ev.stats?.unparsedLines > 0) {
     notes.push(`${ev.stats.unparsedLines} of ${ev.stats.rawLines} trace lines could not be parsed; the evidence may be incomplete.`);
   }
-  if (ev.source !== 'exercise' && !ev.processes.some((p) => isScript(p.origin))) {
+  if (ev.source !== 'exercise' && !ev.processes.some((p) => isScript(p.origin)) && !findings.some((f) => f.rule === 'TRACE_MISSING')) {
     notes.push('No install scripts ran, so there was nothing to analyze.');
   }
   return { verdict, findings, notes };

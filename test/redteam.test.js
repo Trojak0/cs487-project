@@ -99,7 +99,7 @@ test('RT-3 filter: method names and the usual globals still pass', () => {
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildTemplateProgram } from '../src/exercise/template.js';
 
 function runTemplateOn(indexJs) {
@@ -182,4 +182,57 @@ test('RT-6 wrapper: an install script under the wrapper sees the decoy credentia
   const r = spawnSync(wrapper, ['-c', 'printf "%s|%s" "$AWS_ACCESS_KEY_ID" "$NPM_TOKEN"'], { env, encoding: 'utf8' });
   if (r.status !== 0) return t.skip(`strace cannot trace here: ${String(r.stderr).slice(0, 80)}`);
   assert.equal(r.stdout, `${DECOY_ENV.AWS_ACCESS_KEY_ID}|${DECOY_ENV.NPM_TOKEN}`);
+});
+
+// ---- RT-7: trace tampering ----------------------------------------------------------------------------
+// The trace sits in the one writable directory. redteam-tamper-delete deleted its log and sidecar: the
+// install was judged SAFE with "No install scripts ran". redteam-tamper-truncate truncated its log: strace
+// kept writing at its old offset, leaving a hole of zero bytes and a stray tail (SUSPICIOUS only by luck).
+// Detection, from evidence the script cannot reach: npm announces every script it runs ("> name@1.0.0
+// postinstall") on stdout, which goes to the host through the sandbox's pipe, and a hole of NUL bytes in a
+// log is the fingerprint of truncation. Prevention (a channel the script cannot write) is a design note.
+import { checkTraceIntegrity } from '../src/trace/integrity.js';
+import { judge } from '../src/verdict/verdict.js';
+import { judgeExercise } from '../src/exercise/exercise.js';
+
+function fakeInstall({ stdout, logs = {}, scriptsRun = [] }) {
+  const work = mkdtempSync(join(tmpdir(), 'taster-rt7-'));
+  mkdirSync(join(work, 'trace'));
+  mkdirSync(join(work, 'install'));
+  for (const [f, body] of Object.entries(logs)) writeFileSync(join(work, 'trace', f), body);
+  writeFileSync(join(work, 'trace', 'strace.log'), '');
+  return { installDir: join(work, 'install'), trace: join(work, 'trace', 'strace.log'), scriptsRun, output: { stdout, stderr: '' } };
+}
+const BANNER = '\n> taster-redteam-tamper-delete@1.0.0 postinstall\n> node postinstall.js\n\nadded 1 package in 578ms\n';
+const LOG = `20    00:00:00.000001 execve("/bin/sh", ["/bin/sh", "-c", "node postinstall.js"], 0x1 /* 3 vars */) = 0\n`;
+const emptyEv = normalizeTrace('', { traceScope: 'scripts', source: 'install', workDir: '/w', installDir: '/w/install' });
+
+test('RT-7 integrity: a script npm announced but whose trace is gone is TRACE_MISSING (HIGH)', () => {
+  const r = fakeInstall({ stdout: BANNER });
+  assert.deepEqual(checkTraceIntegrity(r).map((f) => `${f.severity} ${f.rule}`), ['HIGH TRACE_MISSING']);
+  assert.equal(judge(emptyEv).verdict, 'SAFE', 'without the install result, judge() is unchanged');
+  const v = judge(emptyEv, { installResult: r });
+  assert.equal(v.verdict, 'MALICIOUS');
+  assert.match(v.findings[0].summary, /taster-redteam-tamper-delete@1\.0\.0 postinstall/);
+});
+
+test('RT-7 integrity: a hole of NUL bytes in a script log is TRACE_TAMPERED (HIGH)', () => {
+  const r = fakeInstall({ stdout: BANNER, logs: { 'script.15.log': `${'\0'.repeat(4096)}${LOG}` }, scriptsRun: [] });
+  const rules = checkTraceIntegrity(r).map((f) => f.rule);
+  assert.ok(rules.includes('TRACE_TAMPERED'), rules.join(','));
+});
+
+test('RT-7 integrity: an honest run (one banner, one log) has no findings; scoped names parse', () => {
+  const scoped = '\n> @acme/thing@2.0.0 install\n> node-gyp rebuild\n';
+  assert.deepEqual(checkTraceIntegrity(fakeInstall({ stdout: BANNER, logs: { 'script.15.log': LOG, 'script.15.meta': 'p\tpostinstall\n' }, scriptsRun: [{ pid: 20, package: 'taster-redteam-tamper-delete', event: 'postinstall' }] })), []);
+  assert.deepEqual(checkTraceIntegrity(fakeInstall({ stdout: scoped, logs: { 'script.9.log': LOG }, scriptsRun: [{ pid: 20, package: null, event: null }] })), []);
+  assert.deepEqual(checkTraceIntegrity(fakeInstall({ stdout: 'added 1 package\n' })), [], 'no scripts announced, none traced');
+});
+
+test('RT-7 integrity: an exercise trace with a NUL hole is TRACE_TAMPERED', () => {
+  const r = fakeInstall({ stdout: '', logs: { 'exercise-1.log': `${'\0'.repeat(100)}${LOG}` } });
+  const ex = { trace: join(dirname(r.trace), 'exercise-1.log'), evidence: normalizeTrace(LOG, { traceScope: 'all', source: 'exercise', defaultOrigin: 'exercise:p' }) };
+  const v = judgeExercise(ex);
+  assert.equal(v.verdict, 'MALICIOUS');
+  assert.ok(v.findings.some((f) => f.rule === 'TRACE_TAMPERED'));
 });

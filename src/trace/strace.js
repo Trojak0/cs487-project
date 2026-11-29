@@ -7,7 +7,9 @@ import { DECOY_ENV } from './decoys.js';
 //
 // KNOWN WEAKNESS (deliberate, to be attacked in Week 6): the trace file sits in the sandbox's one
 // writable directory, so a hostile install script could try to truncate or delete its own trace.
-// Streaming the trace out through a channel the workload cannot reach is the planned fix.
+// Streaming the trace out through a channel the workload cannot reach is the planned fix. Measured in the
+// Week 6 red team (RT-7, docs/findings-redteam.md): deletion and truncation both work; src/trace/integrity.js
+// now DETECTS them after the run (npm's script banners vs logs, NUL holes). Prevention is still open.
 
 /** strace syscall classes we keep. See `man strace`, section on -e trace=. */
 export const TRACE_GROUPS = [
