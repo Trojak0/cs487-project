@@ -55,6 +55,17 @@ test('outcome: a check that could not run is FAILED, never PASS', () => {
   assert.equal(decide([pkg({ exercise: { skipped: null, runs: [] } })]).outcome, 'FAILED');
 });
 
+test('outcome: an exercise run killed by the sandbox timeout is FAILED (the check did not finish), unless MALICIOUS', () => {
+  // A busy loop on require() blocks the program's own deadline timer; the sandbox kills the run, the trace
+  // up to then is clean, and the payload after the loop never ran. Reproduced: PASS after two 30 s timeouts.
+  const timedOut = (kind, verdict) => ({ ...run(kind, verdict), timedOut: true });
+  const r = decide([pkg({ exercise: { skipped: null, runs: [timedOut('load', SAFE), run('api', SAFE)] } })]);
+  assert.equal(r.outcome, 'FAILED');
+  assert.ok(r.reasons.some((x) => x.stage === 'exercise' && /timed out/.test(x.why)), JSON.stringify(r.reasons));
+  assert.equal(decide([pkg({ exercise: { skipped: null, runs: [run('load', SAFE), timedOut('api', SAFE)] } })]).outcome, 'FAILED');
+  assert.equal(decide([pkg({ exercise: { skipped: null, runs: [timedOut('load', V('MALICIOUS', ['CRED_ACCESS']))] } })]).outcome, 'BLOCKED');
+});
+
 test('outcome: a stage that crashed (claims, Jev) is FAILED, not a silent PASS', () => {
   // Jev throws for every package when weights.json no longer matches the feature list (loadWeights refuses
   // it, rightly); compare and Jev can only ADD reasons, so a missing stage used to leave a clean PASS.

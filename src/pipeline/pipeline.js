@@ -57,7 +57,8 @@ const DEFAULT_CONCURRENCY = 4;
  *            run it rides on. (With today's placeholder weights Jev can only BLOCK what the rules already
  *            call MALICIOUS; see thresholds.js.)
  *   FAILED   the check did not complete: the install failed, nothing was traced, there is no rules verdict,
- *            a direct dependency's exercise run produced no evidence, or the claims or Jev stage threw for a
+ *            a direct dependency's exercise run produced no evidence or was killed by the sandbox timeout,
+ *            or the claims or Jev stage threw for a
  *            package. No evidence is not evidence of
  *            safety, so a broken check is never PASS (and never only REVIEW).
  *   REVIEW   something a person should read first: a SUSPICIOUS rules verdict (install, or the load run), a HIGH
@@ -72,7 +73,7 @@ const DEFAULT_CONCURRENCY = 4;
  *
  * @param {{ installError?: string, traced: boolean, projectVerdict: import('../verdict/types.js').Verdict|null,
  *           packages: Array<{ name: string, version: string, direct?: boolean,
- *             exercise?: { skipped?: string|null, runs: Array<{ kind: 'load'|'api', generator: string, env?: Record<string,string>|null, verdict: import('../verdict/types.js').Verdict|null, error?: string|null }> }|null,
+ *             exercise?: { skipped?: string|null, runs: Array<{ kind: 'load'|'api', generator: string, env?: Record<string,string>|null, timedOut?: boolean, verdict: import('../verdict/types.js').Verdict|null, error?: string|null }> }|null,
  *             comparison?: import('../compare/types.js').Comparison|null,
  *             metadata?: import('../metadata/types.js').MetadataReport|null,
  *             jev?: import('../jev/types.js').JevResult|null, stageErrors?: Array<{ stage: string, error: string }> }> }} input
@@ -100,6 +101,9 @@ export function combineOutcome({ installError, traced, projectVerdict, packages 
         if (r.verdict?.verdict === 'MALICIOUS') add('BLOCKED', 'exercise', id(p), `${run} judged MALICIOUS by the rules (${rulesOf(r.verdict)})`);
         else if (r.verdict?.verdict === 'SUSPICIOUS' && r.kind === 'load') add('REVIEW', 'exercise', id(p), `${run} judged SUSPICIOUS by the rules (${rulesOf(r.verdict)})`);
         else if (!r.verdict) add('FAILED', 'exercise', id(p), `${run} produced no evidence${r.error ? `: ${r.error}` : ''}`);
+        // Killed by the sandbox timeout: the program's own deadline is a timer, so only a blocked event loop (a
+        // busy wait on require(), say) gets here, and whatever the package does after the wait was never seen.
+        else if (r.timedOut) add('FAILED', 'exercise', id(p), `${run} timed out (the package kept the program from finishing), so what it does after that was not observed`);
       }
       if (!(ex.runs ?? []).length) add('FAILED', 'exercise', id(p), 'no exercise run happened');
     }
@@ -384,7 +388,7 @@ export async function checkProject(dir, opts = {}) {
     for (const [i, p] of toExercise.entries()) {
       const runs = [];
       const record = (kind, generator, ex, extraNotes = [], env = null) => { const verdict = judgeExercise(ex); runs.push({
-        kind, generator, env, verdict, result: ex,
+        kind, generator, env, verdict, result: ex, timedOut: ex.run?.timedOut === true,
         // judgeExercise also refuses a trace in which the program never appears; say why, since ex.error is unset then.
         error: ex.error ?? (verdict ? null : 'the trace holds no process of the test program (strace did not attach, or node never started)'),
         notes: [...extraNotes, ...(ex.program?.notes ?? [])],
