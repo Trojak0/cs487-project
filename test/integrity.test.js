@@ -34,6 +34,7 @@ test('judge() runs the integrity checks because installOutcome() carries the ins
   const v = judge(emptyEv, installOutcome(r));
   assert.equal(v.verdict, 'MALICIOUS');
   assert.match(v.findings[0].summary, /taster-redteam-tamper-delete@1\.0\.0 postinstall/);
+  assert.match(v.findings[0].summary, /no usable trace/, 'the wording must also be true when the log was truncated, not only deleted');
   assert.ok(!v.notes.some((n) => /No install scripts ran/.test(n)), 'a deleted trace is not reported as "no scripts ran"');
 });
 

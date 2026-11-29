@@ -71,7 +71,7 @@ export function checkTraceIntegrity(r) {
   }
   for (const a of missing) {
     out.push(finding('TRACE_MISSING', `lifecycle:${clean(a.name)}:${clean(a.event)}`,
-      `npm ran ${clean(a.name)}@${clean(a.version)} ${clean(a.event)}, but no trace of it exists: the script's log was deleted or never written, so nothing it did can be checked`,
+      `npm ran ${clean(a.name)}@${clean(a.version)} ${clean(a.event)}, but no usable trace of it exists: its log was deleted, never written, or damaged beyond reading, so nothing it did can be checked`,
       [{ type: 'script', name: clean(a.name), version: clean(a.version), event: clean(a.event) }]));
   }
   return out;
