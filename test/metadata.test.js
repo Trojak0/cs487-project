@@ -58,7 +58,7 @@ const SQUATS = [
   ['@typescript_eslinter/eslint', '@typescript-eslint/eslint', 'scope-lookalike'], // 2022, real campaign
   ['jset', 'jest', 'swapped-letters'],           // short name: a swap still counts
   ['jesst', 'jest', 'repeated-letter'],          // short name: a doubled letter still counts
-  ['crosss-envv', 'cross-env', 'edit-distance'], // 9+ letters: two slips allowed
+  ['webpak-dev-servr', 'webpack-dev-server', 'edit-distance'], // 12+ letters: two slips allowed
 ];
 
 for (const [name, target, technique] of SQUATS) {
@@ -88,6 +88,8 @@ const LEGIT = [
   // real npm packages one or two edits from popular names (from npm's own dependency tree):
   // `read` is 2 edits from `react`; `nopt` is 2 from `next`; `ini` / `tar` / `ms` are short words
   'read', 'nopt', 'ini', 'tar', 'ms', 'chownr', 'proggy', 'minizlib', 'semver', 'socks',
+  // a different word in a 9-11 letter package family, not a slip
+  'less-loader', // two edits from css-loader (10 letters): flagged under the old 9+ tier
   // one edit from a 4-letter popular name is another word, not a slip (glob -> blob, jest -> test)
   'blob', 'test', 'nest',
   // two-letter names: every swap is some other package
@@ -107,17 +109,19 @@ test('no popular name is flagged as a typosquat of another', () => {
   assert.deepEqual(flagged, []);
 });
 
-test('distance tiers: short names get no free edits, 5-8 get one, 9+ get two', () => {
+test('distance tiers: short names get no free edits, 5-11 get one, 12+ get two', () => {
   // These exact boundaries are what the mutation check in the commit message broke on purpose.
   assert.equal(maxDistanceFor(4), 0);
   assert.equal(maxDistanceFor(5), 1);
-  assert.equal(maxDistanceFor(8), 1);
-  assert.equal(maxDistanceFor(9), 2);
+  assert.equal(maxDistanceFor(11), 1);
+  assert.equal(maxDistanceFor(12), 2);
   // Behavioural boundaries, independent of how the tiers are written:
   assert.equal(findTyposquat('read'), null, '2 edits from react (5 letters) must not count');
   assert.ok(findTyposquat('reactt'), '1 edit from react must count');
-  assert.ok(findTyposquat('crosss-envv'), '2 edits from cross-env (9 letters) must count');
-  assert.equal(findTyposquat('crosss-envvv'), null, '3 edits from cross-env must not count');
+  assert.ok(findTyposquat('crosss-env'), '1 edit from cross-env (9 letters) must count');
+  assert.equal(findTyposquat('crosss-envv'), null, '2 edits from cross-env (9 letters) must not count');
+  assert.ok(findTyposquat('webpak-dev-servr'), '2 edits from webpack-dev-server (18 letters) must count');
+  assert.equal(findTyposquat('webpk-dev-servr'), null, '3 edits must never count');
   assert.equal(findTyposquat('jext'), null, 'a substitution in a 4-letter name (jest) must not count');
 });
 

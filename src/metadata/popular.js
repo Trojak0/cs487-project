@@ -102,5 +102,3 @@ export const POPULAR = [
   '@colors/colors', '@ethersproject/providers', '@solana/web3.js', '@discordjs/rest',
 ];
 
-/** The scopes of the popular scoped packages. Names published under these are owned by those organizations. */
-export const POPULAR_SCOPES = [...new Set(POPULAR.filter((n) => n.startsWith('@')).map((n) => n.slice(1, n.indexOf('/'))))];

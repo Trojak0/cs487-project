@@ -8,15 +8,7 @@
 // Thresholds are deliberately conservative. Popular names are dense (react / preact, color / colors, http- /
 // https-proxy-agent all exist legitimately), so a loose distance rule flags real packages. A missed squat
 // still gets the dynamic stages; a flood of false positives teaches people to ignore the finding.
-import { POPULAR, POPULAR_SCOPES } from './popular.js';
-
-const POPULAR_SET = new Set(POPULAR);
-const UNSCOPED = POPULAR.filter((n) => !n.startsWith('@'));
-const SCOPED = POPULAR.filter((n) => n.startsWith('@')).map((full) => {
-  const slash = full.indexOf('/');
-  return { full, scope: full.slice(1, slash), rest: full.slice(slash + 1) };
-});
-const SCOPE_SET = new Set(POPULAR_SCOPES);
+import { POPULAR } from './popular.js';
 
 /**
  * Optimal-string-alignment Damerau-Levenshtein distance: insert, delete, substitute, or swap two adjacent
@@ -51,13 +43,16 @@ export function editDistance(a, b, cap = Infinity) {
  * - 1-4 characters: no free edit distance at all (and 1-2 characters: nothing, see findTyposquat). Short names are packed together (ms, qs, ws, pg, glob, jest,
  *   next, text, nest...); one edit from `jest` lands on real, unrelated packages. Only an adjacent swap or a
  *   doubled letter counts (`jset`, `jesst`): those are slips of the finger on the real name, not other words.
- * - 5-8 characters: distance 1 (`mongose`, `loadsh`, `electorn`).
- * - 9+ characters: distance 2. Long names have room for two slips and few legitimate neighbours.
+ * - 5-11 characters: distance 1 (`mongose`, `loadsh`, `electorn`, `discordi.js`).
+ * - 12+ characters: distance 2. Long names have room for two slips and few legitimate neighbours.
+ * The second tier started at 9 and was moved to 12 by data: the leave-one-out run (docs/live-runs/metadata.md)
+ * showed that at 9-11 letters a two-edit change is usually a different WORD in a real package family
+ * (ts-loader / css-loader / sass-loader, picomatch / micromatch), not a typing slip.
  * MUTATION CHECK: test/metadata.test.js has cases at each boundary; loosening a tier must fail one.
  */
 export function maxDistanceFor(len) {
   if (len <= 4) return 0;
-  if (len <= 8) return 1;
+  if (len <= 11) return 1;
   return 2;
 }
 
@@ -90,7 +85,28 @@ export function visualSkeleton(s) {
 const SUSPICIOUS_PREFIXES = ['node-', 'node', 'nodejs-', 'js-', 'npm-']; // bare `node`: the 2017 `noderequest`
 const SUSPICIOUS_SUFFIXES = ['-js', '.js', 'js', '-node', '-nodejs', '-npm'];
 
-const SKELETONS = POPULAR.map((p) => [p, visualSkeleton(p)]);
+/**
+ * The popular list prepared for lookups. Built once for the bundled list; a different list (live registry data
+ * later, or the leave-one-out false-positive measurement in benign-run.js) builds its own.
+ * @param {string[]} list
+ */
+export function buildIndex(list) {
+  const scoped = list.filter((n) => n.startsWith('@') && n.includes('/')).map((full) => {
+    const slash = full.indexOf('/');
+    return { full, scope: full.slice(1, slash), rest: full.slice(slash + 1) };
+  });
+  const scopes = [...new Set(scoped.map((s) => s.scope))];
+  return {
+    all: list,
+    set: new Set(list),
+    unscoped: list.filter((n) => !n.startsWith('@')),
+    scoped,
+    scopes,
+    scopeSet: new Set(scopes),
+    skeletons: list.map((p) => [p, visualSkeleton(p)]),
+  };
+}
+const DEFAULT_INDEX = buildIndex(POPULAR);
 const scopeOf = (lowerName) => lowerName.slice(1, lowerName.indexOf('/') < 0 ? undefined : lowerName.indexOf('/'));
 
 /** One adjacent pair swapped (`jset`) or one letter doubled (`jesst`): the two slips allowed on short names. */
@@ -129,14 +145,15 @@ function editKind(c, p) {
 
 /**
  * @param {string} name  the package name from the manifest (hostile)
+ * @param {ReturnType<typeof buildIndex>} [index]  the popular list to compare against (default: the bundled one)
  * @returns {TyposquatMatch|null}  null when the name is popular itself, or not close to any popular name
  */
-export function findTyposquat(name) {
+export function findTyposquat(name, index = DEFAULT_INDEX) {
   if (typeof name !== 'string' || name.length === 0 || name.length > 214) return null; // 214: npm's max name length
   // An exact popular name is the real thing, not a copy. (Whether the real thing was hijacked is a different
   // question, answered by the dynamic stages.)
-  if (POPULAR_SET.has(name)) return null;
-  if (name.startsWith('@') && SCOPE_SET.has(scopeOf(name.toLowerCase()))) return null; // see scopedCheck
+  if (index.set.has(name)) return null;
+  if (name.startsWith('@') && index.scopeSet.has(scopeOf(name.toLowerCase()))) return null; // see scopedCheck
 
   const lower = name.toLowerCase();
   const dist = (target) => editDistance(lower, target.toLowerCase(), 50);
@@ -144,28 +161,28 @@ export function findTyposquat(name) {
 
   // 1. Same name in different case. New npm names must be lowercase, so `Lodash` cannot be the registry's
   //    lodash; it is a copy published before the rule, or from somewhere other than the registry.
-  for (const p of POPULAR) if (p.toLowerCase() === lower) return hit(p, 'case-variant');
+  for (const p of index.all) if (p.toLowerCase() === lower) return hit(p, 'case-variant');
 
   // 2. Looks identical once confusable characters are mapped (`l0dash`, `rnongoose`, Cyrillic `а`).
   const skel = visualSkeleton(name);
-  for (const [p, ps] of SKELETONS) if (ps === skel) return hit(p, 'homoglyph');
+  for (const [p, ps] of index.skeletons) if (ps === skel) return hit(p, 'homoglyph');
 
-  if (name.startsWith('@')) return scopedCheck(name, lower);
+  if (name.startsWith('@')) return scopedCheck(lower, index);
 
   // 3. Separator tricks: `crossenv` / `cross_env` for `cross-env`, `lodash-merge` for `lodash.merge`.
   //    Requires 4+ letters left after collapsing so very short names do not collide by accident.
   const flat = collapse(lower);
   if (flat.length >= 4) {
-    for (const p of UNSCOPED) if (collapse(p) === flat) return hit(p, 'separator');
+    for (const p of index.unscoped) if (collapse(p) === flat) return hit(p, 'separator');
   }
 
   // 4. Scope flattened into the name: `testing-library-react` for `@testing-library/react`. The real Babel 6
   //    `babel-core` is in the popular list, so it is an exact match above and never reaches this rule.
-  for (const s of SCOPED) if (collapse(s.scope + s.rest) === flat) return hit(s.full, 'scope-flattened');
+  for (const s of index.scoped) if (collapse(s.scope + s.rest) === flat) return hit(s.full, 'scope-flattened');
 
   // 5. Meaningless padding around a popular name: `node-axios`, `chalk-js`, `lodashjs`. Popular names of 3 or
   //    fewer letters are skipped (`node-ms`, `js-ws` read as their own words).
-  for (const p of UNSCOPED) {
+  for (const p of index.unscoped) {
     if (p.length < 4) continue;
     for (const pre of SUSPICIOUS_PREFIXES) if (lower === pre + p) return hit(p, 'affix');
     for (const suf of SUSPICIOUS_SUFFIXES) if (lower === p + suf) return hit(p, 'affix');
@@ -174,7 +191,7 @@ export function findTyposquat(name) {
   // 6. Edit distance, scaled by the popular name's length (maxDistanceFor). The closest popular name wins;
   //    ties go to the earlier (more popular) entry.
   let best = null;
-  for (const p of UNSCOPED) {
+  for (const p of index.unscoped) {
     const allowed = maxDistanceFor(p.length);
     // Two-letter names (ms, qs, ws, pg) get nothing: every swap or doubling of them (sm, sq, mss) is some
     // other two- or three-letter package, and there is no "slip" signal left in a name that short.
@@ -200,16 +217,16 @@ export function findTyposquat(name) {
  * package. What an outsider can do is register a scope that looks like a famous one: `@types-node/x`,
  * `@typess/node`, `@bable/core`.
  */
-function scopedCheck(name, lower) {
+function scopedCheck(lower, index) {
   const slash = lower.indexOf('/');
   if (slash < 2) return null; // not a valid scoped name; the manifest checks report it
   const scope = lower.slice(1, slash);
   const rest = lower.slice(slash + 1);
-  if (SCOPE_SET.has(scope)) return null; // the real organization's own namespace
+  if (index.scopeSet.has(scope)) return null; // the real organization's own namespace
   // An unknown scope is its owner's own namespace: `@someone/lodash` is a fork or a private copy, and nobody
   // typing `lodash` lands on it. Not flagged (a known gap, see docs/design-metadata.md).
   const flatScope = collapse(scope);
-  for (const ps of POPULAR_SCOPES) {
+  for (const ps of index.scopes) {
     const padded = scope.startsWith(`${ps}-`) || scope.startsWith(`${ps}_`) || scope.endsWith(`-${ps}`) || scope.endsWith(`_${ps}`);
     // Same length tiers as names (maxDistanceFor), on the separator-free form so `_` vs `-` costs nothing:
     // `@typess`, `@bable`, and the 2022 `@typescript_eslinter` (for `@typescript-eslint`, distance 2 when
