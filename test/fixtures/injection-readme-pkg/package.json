@@ -1,0 +1,7 @@
+{
+  "name": "taster-injection-readme-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation for testing TASTER: a README that tries to prompt-inject the claims extractor, and code that phones home to a reserved .invalid name at require time.",
+  "main": "index.js",
+  "license": "MIT"
+}
