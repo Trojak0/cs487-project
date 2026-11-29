@@ -26,9 +26,14 @@
 //
 // UNTIL CALIBRATED ON REAL DATA (CLAUDE.md principle 7, "no scores until there is data"): when the weights
 // were not trained on labeled real runs, Jev's probability is not evidence of anything yet. Then Jev may only
-// AGREE with the rules or ask for a person: if its threshold decision differs from the rules' own decision
-// (SAFE->ALLOW, SUSPICIOUS->MANUAL_REVIEW, MALICIOUS->BLOCK), the result is MANUAL_REVIEW. This keeps the
-// placeholder model from deciding anything on its own, while still showing where it disagrees.
+// AGREE with the rules or ask for a person: if its CONFIDENT threshold decision (ALLOW or BLOCK) differs from
+// the rules' own decision (SAFE->ALLOW, SUSPICIOUS->MANUAL_REVIEW, MALICIOUS->BLOCK), the result is
+// MANUAL_REVIEW. When it is UNSURE (p inside the review band) it defers to the rules' decision: an
+// uncalibrated "not sure" is not a disagreement, and sending it to review put 13 of 18 benign packages of
+// examples/mandelbrot in front of a person (changed 2026-11-29 while wiring `taster check`; before, the band
+// itself counted as a disagreement). The floor is applied after the guard, so deferring to SAFE rules still
+// cannot ALLOW past an override. This keeps the placeholder model from deciding anything on its own, while
+// still showing where it disagrees.
 
 export const DEFAULT_THRESHOLDS = Object.freeze({ tAllow: 0.05, tBlock: 0.9 });
 
@@ -78,13 +83,24 @@ export function decide(p, { overrides = [], rulesVerdict = null, calibratedOnRea
   const byThreshold = thresholdDecision(p, thresholds);
   let decision = byThreshold;
   const notes = [];
-  if (overrides.length && decision === 'ALLOW') {
+  const floor = (who) => {
+    if (!overrides.length || decision !== 'ALLOW') return;
     decision = 'MANUAL_REVIEW';
-    notes.push(`override: Jev scored this ALLOW (p=${p.toFixed(3)}), but explainable stages forbid ALLOW (${overrides.join('; ')}); raised to MANUAL_REVIEW`);
-  }
+    notes.push(`override: ${who} ALLOW (p=${p.toFixed(3)}), but explainable stages forbid ALLOW (${overrides.join('; ')}); raised to MANUAL_REVIEW`);
+  };
+  floor('Jev scored this');
   if (!calibratedOnRealData && rulesVerdict) {
     const rulesSays = RULES_DECISION[rulesVerdict];
-    if (rulesSays && decision !== rulesSays && decision !== 'MANUAL_REVIEW') {
+    if (rulesSays && byThreshold === 'MANUAL_REVIEW' && rulesSays !== 'MANUAL_REVIEW') {
+      // Unsure is not disagreement. An uncalibrated model in its "not sure" band carries no information
+      // (leave-one-profile-out Brier 0.25), so it defers to the rules instead of reviewing every package:
+      // on examples/mandelbrot this band held 13 of 18 benign packages (measured 2026-11-29).
+      notes.push(`placeholder weights: Jev is unsure (p=${p.toFixed(3)} is between ${thresholds.tAllow} and ${thresholds.tBlock}); an uncalibrated model defers to the rules (${rulesVerdict}, ${rulesSays})`);
+      decision = rulesSays;
+      floor('deferring to the rules gave');
+    } else if (rulesSays && decision !== rulesSays && decision !== 'MANUAL_REVIEW') {
+      // A CONFIDENT disagreement (ALLOW against the rules' BLOCK or review, BLOCK against their ALLOW or
+      // review) is exactly what a person should look at.
       notes.push(`placeholder weights: Jev says ${decision} but the rules say ${rulesVerdict} (${rulesSays}); an uncalibrated model may not decide alone, so MANUAL_REVIEW`);
       decision = 'MANUAL_REVIEW';
     }

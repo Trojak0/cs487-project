@@ -248,6 +248,29 @@ test('placeholder weights may only agree with the rules or ask for review (princ
   assert.equal(jevJudge({ installEvidence: hostile() }, { weights: sure }).decision, 'BLOCK');
 });
 
+test('placeholder weights: an UNSURE Jev defers to the rules; only a confident disagreement asks for review', () => {
+  const band = 0.4; // between tAllow 0.05 and tBlock 0.90
+  const opts = (rulesVerdict, extra = {}) => ({ rulesVerdict, calibratedOnRealData: false, ...extra });
+  // unsure + rules SAFE: ALLOW (the review band of an uncalibrated model is not a signal)
+  const safe = decide(band, opts('SAFE'));
+  assert.equal(safe.byThreshold, 'MANUAL_REVIEW');
+  assert.equal(safe.decision, 'ALLOW');
+  assert.ok(safe.notes.some((n) => /Jev is unsure .* defers to the rules \(SAFE, ALLOW\)/.test(n)), safe.notes.join('\n'));
+  // unsure + rules MALICIOUS: BLOCK; unsure + SUSPICIOUS: review
+  assert.equal(decide(band, opts('MALICIOUS')).decision, 'BLOCK');
+  assert.equal(decide(band, opts('SUSPICIOUS')).decision, 'MANUAL_REVIEW');
+  // confident disagreement in either direction: review
+  assert.equal(decide(0.99, opts('SAFE')).decision, 'MANUAL_REVIEW');
+  assert.equal(decide(0.01, opts('MALICIOUS')).decision, 'MANUAL_REVIEW');
+  assert.equal(decide(0.99, opts('SUSPICIOUS')).decision, 'MANUAL_REVIEW');
+  // the floor still has the last word: deferring to SAFE rules cannot ALLOW past an override
+  const floored = decide(band, opts('SAFE', { overrides: ['comparison finding: INJECTION_ATTEMPT'] }));
+  assert.equal(floored.decision, 'MANUAL_REVIEW');
+  assert.ok(floored.notes.some((n) => /override: deferring to the rules gave ALLOW/.test(n)), floored.notes.join('\n'));
+  // calibrated weights: the band is honored as is
+  assert.equal(decide(band, { rulesVerdict: 'SAFE', calibratedOnRealData: true }).decision, 'MANUAL_REVIEW');
+});
+
 // ---- the JevResult contract ------------------------------------------------------------------------------
 test('JevResult has exactly the documented shape, carries a real Verdict, and survives JSON', () => {
   const r = jevJudge({ installEvidence: hostile() });
