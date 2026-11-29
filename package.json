@@ -21,7 +21,10 @@
     "test": "node --test test/*.test.js",
     "bench:trace": "node src/bench/trace-overhead.js",
     "eval:select": "node src/eval/select.js",
-    "eval:fetch": "node src/eval/fetch.js"
+    "eval:fetch": "node src/eval/fetch.js",
+    "jev:data": "node scripts/jev-data.js",
+    "jev:train": "node scripts/jev-train.js",
+    "jev:eval": "node scripts/jev-eval.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
