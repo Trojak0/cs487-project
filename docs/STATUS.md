@@ -29,6 +29,7 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 ### Done since the last handoff (Adam + Claude, 2026-11-28)
 - **`taster check`** (PR #12): whole-project check before `npm i`. Design, decisions, contract change and open questions for Petr: **`docs/design-taster-check.md`**. Screenshots of a fresh-machine run: `demo-files/`.
 - **Contract change:** `PackageSource` gains `{ kind: 'project', dir }`. Tarball installs are unchanged.
+- **Contract change (Verdict):** `Verdict.verdict` gains `UNKNOWN` (failed install, nothing found). `judge(evidence, install)` now *requires* the install outcome, `{ ok, reason? }`, built with `installOutcome(installResult)`; it throws without it, on purpose. `taster check` maps UNKNOWN to FAILED (exit 3). Anything new that calls `judge()` must pass the second argument.
 - **README** now lists every apt package a bare Ubuntu 24.04 needs (PR #11). It was missing `strace` and `unzip`.
 - **WSL2 results** recorded above and under Known weaknesses.
 - **Still next for Adam:** Chunk A below, starting with `docs/design-claims.md`.
