@@ -139,5 +139,6 @@ Add `--json` for a machine-readable result.
 
 ## Notes
 - WSL: clone into the Linux filesystem (`~/`), not `/mnt/c/`.
+- WSL with several distros: starting a new Ubuntu 24.04 distro can unregister Windows interop for all of them (`wsl.exe: Exec format error`). Fix it with `echo ':WSLInterop:M::MZ::/init:PF' | sudo tee /proc/sys/fs/binfmt_misc/register`, and keep it fixed by putting that line in `/usr/lib/binfmt.d/WSLInterop.conf` inside the new distro.
 - API keys go in `.env` (copy `.env.example`). Never commit `.env`.
 - Malicious samples are **not** stored in the repo. `datasets/` holds only names, versions and hashes.

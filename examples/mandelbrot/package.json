@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "seahorse": "node src/index.js --center=-0.743643887,0.131825904 --zoom=2000 --iter=1500",
+    "seahorse": "node src/index.js --center=-0.743643887,0.131825904 --zoom=200 --iter=800",
     "png": "node src/index.js --out=mandelbrot.png --size=1600x1000",
     "build": "esbuild src/index.js --bundle --platform=node --format=esm --external:sharp --outfile=dist/mandelbrot.mjs"
   },
