@@ -14,8 +14,19 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
+// In a git worktree, .git is a file pointing into the main checkout's .git/worktrees/<name>. The key (.env,
+// gitignored) and the spend ledger live in the MAIN checkout, so every worktree shares one key and one cap.
+function mainCheckout(dir) {
+  try {
+    const dotgit = readFileSync(join(dir, '.git'), 'utf8');
+    const m = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(dotgit);
+    if (m) return m[1];
+  } catch { /* .git is a directory (main checkout) or missing */ }
+  return dir;
+}
+const HOME_REPO = mainCheckout(REPO);
 export const DEFAULT_MODEL = 'claude-haiku-5-5';
-const LEDGER = join(REPO, '.taster-llm-usage.jsonl'); // gitignored
+const LEDGER = join(HOME_REPO, '.taster-llm-usage.jsonl'); // gitignored
 // $/1M tokens (input, output). Haiku 5.5 prompts up to 100K tokens; beyond that the price is 5x, so we
 // estimate conservatively with the higher tier when the input is large.
 const PRICES = {
@@ -29,7 +40,7 @@ let envLoaded = false;
 function loadEnv() {
   if (envLoaded) return;
   envLoaded = true;
-  const file = join(REPO, '.env');
+  const file = join(HOME_REPO, '.env');
   if (!process.env.ANTHROPIC_API_KEY && existsSync(file)) {
     try { process.loadEnvFile(file); } catch { /* malformed .env: treat as no key */ }
   }
