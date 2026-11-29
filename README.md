@@ -1,5 +1,81 @@
 # TASTER — Tracing and Sandboxed Testing of External Repositories
 
+TASTER decides whether an npm package is malicious by **running it** in a sandbox and judging what it actually did, instead of reading its code and guessing. Run `taster check` in a project before `npm i`: it installs the whole dependency tree offline in a sandbox, traces every system call, exercises each direct dependency, and answers **PASS / BLOCKED / REVIEW / FAILED**.
+
+CS487 final project, Petr Novak and Adam Trojak.
+
+> **This is the `testing` branch:** the full eight-stage pipeline built on top of `main` (which has stages 1, 5, 6 and 8a). It is not merged yet. Review order: [`docs/HANDOFF-overnight.md`](docs/HANDOFF-overnight.md) (what was built, open decisions), then the deck [`docs/presentation/slides.html`](docs/presentation/slides.html) (open in a browser; arrow keys, `t` toggles theme), then [`docs/presentation/explainer.md`](docs/presentation/explainer.md). Status and known weaknesses: [`docs/STATUS.md`](docs/STATUS.md).
+
+## How it works
+
+```
+ user: taster check [dir]
+   │
+   ▼
+ ┌─ SANDBOX (MXC/bubblewrap, no network, traced by strace) ───────────────────┐
+ │ 1 INSTALL   npm ci of the whole tree, offline, install scripts ON          │
+ └────────────────────────────────────────────────────────────────────────────┘
+   │  per package:
+   ├─► 2 METADATA   typosquat? odd manifest?
+   ├─► 3 CLAIMS     README/package.json ──► Haiku (no tools, JSON only):
+   │                what does it SAY it does?  (+ prompt-injection scanner)
+   └─► 4 EXERCISE   direct deps: require() it, then a template program and an
+                    AI-written test program call its API, in the SANDBOX
+                          │
+                5 TRACE ──► 6 NORMALIZE   syscalls ──► Evidence (files, network,
+                                          DNS, processes, and who did each)
+   ▼
+ 7 COMPARE    claims vs evidence ("said offline, but connected")
+ 8a RULES     fixed rules over Evidence ──► SAFE / SUSPICIOUS / MALICIOUS
+ 8b JEV       learned model over all stages ──► ALLOW / BLOCK / MANUAL_REVIEW
+   ▼
+ combine (worst wins) ──► table + "Why:" findings + report.json
+   PASS 0 · BLOCKED 1 · REVIEW 2 · FAILED 3 (a check that could not run is never a PASS)
+```
+
+Package text (README, names, metadata) is attacker-controlled, so it only ever becomes *claims*. The verdict comes from what the sandbox recorded. Every LLM stage also has a deterministic offline path (`--no-llm`, or no API key).
+
+## Where things are
+
+| Path | What is in it |
+|---|---|
+| `src/cli/taster.js` | the `taster check` command (flags, table, exit codes) |
+| `src/pipeline/pipeline.js` | runs stages 2-8b per package; `combineOutcome()` turns them into one result |
+| `src/install/` | **stage 1**: sandboxed install of one tarball or a whole project (`project.js`) |
+| `src/metadata/` | **stage 2**: typosquat (`typosquat.js`, `popular.js` name list), manifest checks |
+| `src/claims/` | **stage 3**: static extractor, Claude extractor (`llm.js`), injection scanner (`injection.js`) |
+| `src/exercise/` | **stage 4**: test-program template, Claude test-program writer (`llm-generator.js`), traced run |
+| `src/trace/` | **stages 5-6**: strace runner, parser, `normalize.js` → Evidence, DNS, decoy credentials, trace-tamper check (`integrity.js`) |
+| `src/compare/` | **stage 7**: claims vs evidence rules |
+| `src/verdict/` | **stage 8a**: the rules judge |
+| `src/jev/` | **stage 8b**: Jev features, logistic model, calibration, thresholds, `weights.json` |
+| `src/llm/claude.js` | the only place that calls Claude: no tools, schema-checked JSON, $3 spend cap |
+| `src/sandbox/` | sandbox self-check (`npm run check`) and ptrace probe |
+| `src/eval/` | Petr's dataset sample selection and fetching (never executes samples) |
+| `src/*/types.js` | the contract between stages (`test/contract.test.js` keeps code and typedefs in sync) |
+| `test/` | `npm test` (node:test); one file per stage plus `pipeline`, `redteam`, `contract` |
+| `test/fixtures/` | **harmless** simulated packages: `hostile-pkg`, `require-time-pkg`, `injection-readme-pkg`, `redteam-*` attacks, … |
+| `examples/mandelbrot/` | a real terminal project used by `npm run demo:check` |
+| `scripts/` | live runs that cost money (`live-claims.js`, `live-exercise.js`), red team, Jev data/train/eval |
+| `datasets/` | malicious-sample *names and hashes only*, and Jev training rows; no malware |
+| `docs/design-*.md` | design and reasoning for each stage and for `taster check` |
+| `docs/live-runs/` | saved output of real runs (`e2e.md` for the four demos) |
+| `docs/findings-redteam.md` | 21 attacks on our own tool, what was patched, what is still open |
+| `docs/presentation/` | slide deck, explainer, user flow, speaker notes, slide previews |
+| `docs/STATUS.md`, `docs/HANDOFF-overnight.md` | what is done, what is weak, decisions still open |
+| `demo-files/` | screenshots of a run on a fresh Ubuntu 24.04 |
+| `CLAUDE.md` | how we work, contracts, safety rules (read before contributing) |
+
+## Quick start
+
+After setup (below):
+```bash
+npm test                        # unit and sandbox tests
+npm run demo:check -- --no-llm  # Mandelbrot project: PASS, no API calls
+npm link && taster check path/to/project
+```
+For the Claude stages, put `ANTHROPIC_API_KEY=...` in `.env` (gitignored; see `.env.example`). Without it everything runs offline.
+
 ## Supported platforms
 
 | Platform | Sandbox backend | Requirement |
