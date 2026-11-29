@@ -1,3 +1,10 @@
 node_modules/
 .env
 .DS_Store
+
+# demo project build output and rendered images
+examples/mandelbrot/dist/
+examples/mandelbrot/*.png
+examples/mandelbrot/*.webp
+examples/mandelbrot/*.jpg
+examples/mandelbrot/*.avif
