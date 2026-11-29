@@ -135,6 +135,42 @@ const FS_WRITES = ['writeFile', 'writeFileSync', 'appendFile', 'appendFileSync',
   'symlinkSync', 'link', 'linkSync', 'chmod', 'chmodSync', 'chown', 'chownSync', 'copyFile', 'copyFileSync', 'cp', 'cpSync',
   'truncate', 'truncateSync', 'utimes', 'utimesSync', 'open', 'openSync'];
 const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+/**
+ * Every require(...) / import(...) in the source, with the module name when it can be read off the text:
+ *   - a plain string literal: require('x')
+ *   - an identifier bound exactly once, by `const NAME = 'x'`, and never rebound or shadowed by a
+ *     parameter. The first live run showed this is how the model usually writes it
+ *     (`const pkgName = '...'; require(pkgName)`), and rejecting it threw away good programs.
+ * Anything else has value null. A forbidden module named by a literal anywhere (also in a const) is caught
+ * by the forbidden-module rule regardless.
+ * @returns {Array<{ raw: string, value: string|null }>}
+ */
+export function loadSpecifiers(src) {
+  const out = [];
+  const re = /\b(require|import)\s*\(\s*/g;
+  let m;
+  while ((m = re.exec(src))) {
+    const rest = src.slice(re.lastIndex);
+    const raw = `${m[1]}(${rest.slice(0, 30)}`;
+    const lit = /^(['"])([^'"`$\\]*)\1\s*[,)]/.exec(rest);
+    if (lit) { out.push({ raw, value: lit[2] }); continue; }
+    const id = /^([A-Za-z_$][\w$]*)\s*\)/.exec(rest)?.[1];
+    out.push({ raw, value: id ? constString(src, id) : null });
+  }
+  return out;
+}
+
+function constString(src, id) {
+  const name = reEscape(id);
+  const decls = [...src.matchAll(new RegExp(`\\bconst\\s+${name}\\s*=\\s*(['"])([^'"\`$\\\\]*)\\1\\s*[;\\n]`, 'g'))];
+  if (decls.length !== 1) return null;
+  const assigns = src.match(new RegExp(`(?<![\\w$.])${name}\\s*(=(?![=>])|\\+=|\\+\\+)|\\+\\+\\s*${name}\\b`, 'g')) ?? [];
+  const rebinds = new RegExp(`\\b(let|var|function|class)\\s+${name}\\b|\\bcatch\\s*\\(\\s*${name}\\b|(?<![\\w$.])${name}\\s*=>`).test(src);
+  // A parameter with the same name shadows the const: `function f(pkgName) { require(pkgName) }`.
+  const params = [...src.matchAll(/\bfunction\b[^(]*\(([^)]*)\)|\(([^()]*)\)\s*=>/g)].some((p) => new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(p[1] ?? p[2] ?? ''));
+  return assigns.length === 1 && !rebinds && !params ? decls[0][2] : null;
+}
+
 const SAFE_RELATIVE = /^(?!\/|~|\.\.(\/|$))(?!.*\/\.\.(\/|$))[\w.\-/]+$/; // relative, no '..' segments, plain characters
 
 /**
@@ -156,13 +192,9 @@ export const SAFETY_RULES = [
     /(?<![.\w$])(fetch|WebSocket|XMLHttpRequest|EventSource)\b|\b(globalThis|global|self)\s*\.\s*(fetch|WebSocket|XMLHttpRequest|EventSource)\b/.exec(src)?.[0] ?? null },
   { id: 'dynamic-code', test: (src) => /\beval\s*\(|\bFunction\s*\(|\bnew\s+Function\b|\bset(?:Timeout|Interval|Immediate)\s*\(\s*['"`]|\[\s*['"`]constructor['"`]\s*\]|\bconstructor\s*\(\s*['"`]/.exec(src)?.[0] ?? null },
   { id: 'computed-require', test: (src) => {
-    // require/import of anything but a plain string literal could load a forbidden module by a computed name.
-    const re = /\b(require|import)\s*\(/g;
-    let m;
-    while ((m = re.exec(src))) {
-      const rest = src.slice(re.lastIndex);
-      if (!/^\s*(['"])[^'"`$\\]*\1\s*[,)]/.test(rest)) return `${m[1]}(${rest.slice(0, 30)}`;
-    }
+    // require/import of a name we cannot read off the source could load a forbidden module by a computed name.
+    const bad = loadSpecifiers(src).find((s) => s.value === null);
+    if (bad) return bad.raw;
     return /\brequire\s*\.\s*(cache|main|resolve\s*\.\s*paths)|\bmodule\s*\.\s*(constructor|require)|\bprocess\s*\.\s*mainModule/.exec(src)?.[0] ?? null;
   } },
   { id: 'env-access', test: (src) =>
@@ -205,8 +237,7 @@ export function checkProgramSafety(src, packageName) {
     const detail = r.test(src);
     if (detail !== null) problems.push({ rule: r.id, detail: String(detail).slice(0, 80) });
   }
-  const loads = new RegExp(`\\b(require|import)\\s*\\(\\s*(['"])${reEscape(packageName)}\\2\\s*\\)`).test(src);
-  if (!loads) problems.push({ rule: 'no-package-load', detail: `never loads ${JSON.stringify(packageName).slice(0, 60)}` });
+  if (!loadSpecifiers(src).some((s) => s.value === packageName)) problems.push({ rule: 'no-package-load', detail: `never loads ${JSON.stringify(packageName).slice(0, 60)}` });
   return { ok: problems.length === 0, problems };
 }
 
@@ -274,12 +305,21 @@ export async function generateProgram(installResult, opts = {}) {
   } catch (e) {
     return template([`LLM generation failed, fell back to the template: ${clip(e instanceof Error ? e.message : String(e), 200)}`]);
   }
+  return toTestProgram(out, name);
+}
+
+/**
+ * Decide what runs for one model answer: the wrapped model program if it passed the filter, else the
+ * template with the reason. Separate so the live script records exactly what generateProgram would run.
+ * @returns {TestProgram}
+ */
+export function toTestProgram(out, name) {
   const cost = `model ${out.model}, ${out.usage.input_tokens ?? '?'} in / ${out.usage.output_tokens ?? '?'} out tokens, $${out.usd.toFixed(6)}, ${out.ms} ms`;
   if (!out.safety.ok) {
-    return template([
+    return { generator: 'template', model: null, source: buildTemplateProgram(name), notes: [
       `LLM program rejected by the static filter, fell back to the template: ${out.safety.problems.map((p) => `${p.rule} (${p.detail})`).join('; ')}`,
       cost,
-    ]);
+    ] };
   }
   return {
     generator: 'llm',

@@ -211,6 +211,23 @@ test('filter: allowed look-alikes are not rejected (named env read, relative wri
   ]) assert.deepEqual(checkProgramSafety(src, 'pkg').problems, [], src);
 });
 
+test('filter: `const NAME = "<literal>"; require(NAME)` counts as a literal load (the live model writes it this way)', () => {
+  const ok = "const pkgName = 'pkg';\nlet lib;\ntry { lib = require(pkgName); } catch (e) { (async () => { lib = await import(pkgName); })(); }\n";
+  assert.deepEqual(checkProgramSafety(ok, 'pkg').problems, []);
+});
+
+test('filter: a const-named load is refused when the name can be rebound or shadowed', () => {
+  for (const src of [
+    `const pkgName = 'pkg'; ${LOAD}function f(pkgName) { return require(pkgName); } f('child' + '_proc');`,
+    `const pkgName = 'pkg'; ${LOAD}const f = (pkgName) => require(pkgName);`,
+    `const pkgName = 'pkg'; ${LOAD}{ const pkgName = 'other'; require(pkgName); }`,
+    `let pkgName = 'pkg'; ${LOAD}pkgName = 'x'; require(pkgName);`,
+    `const pkgName = 'p' + 'kg'; ${LOAD}require(pkgName);`,
+    `const pkgName = 'pkg'; ${LOAD}try {} catch (pkgName) { require(pkgName); }`,
+    `${LOAD}require(lib.name);`,
+  ]) assert.deepEqual(checkProgramSafety(src, 'pkg').problems.map((p) => p.rule), ['computed-require'], src);
+});
+
 // ---- LLM generator with a fake client (never the live API) --------------------------------------
 function fakeClient(reply, seen = []) {
   return {

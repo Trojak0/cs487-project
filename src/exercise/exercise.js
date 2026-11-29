@@ -35,9 +35,16 @@ const truncate = (s) => (s.length > MAX_OUTPUT_BYTES ? s.slice(0, MAX_OUTPUT_BYT
 export const exerciseOrigin = (name) => `exercise:${name}`;
 
 /** Next free run number, so a second exercise on the same install keeps the first one's program and trace. */
-function nextRunId(traceDir) {
+function nextRunId(installDir, traceDir) {
   let n = 1;
-  try { for (const f of readdirSync(traceDir)) { const m = /^exercise-(\d+)\.log$/.exec(f); if (m) n = Math.max(n, Number(m[1]) + 1); } } catch { /* empty */ }
+  for (const dir of [installDir, traceDir]) {
+    try {
+      for (const f of readdirSync(dir)) {
+        const m = /^(?:exercise-|\.taster-exercise-)(\d+)\.(?:log|cjs)$/.exec(f);
+        if (m) n = Math.max(n, Number(m[1]) + 1);
+      }
+    } catch { /* empty */ }
+  }
   return n;
 }
 
@@ -61,10 +68,11 @@ export function parseSummary(stdout) {
  * @param {TestProgram} [opts.program]    run this program instead of generating one (live script, tests)
  * @param {number} [opts.timeoutMs]       sandbox timeout for the run, default 30 s
  * @param {boolean} [opts.seccompBpf]     default true, as for the install
+ * @param {boolean} [opts.trace]          default true; false only to measure tracing overhead (no evidence)
  * @returns {Promise<ExerciseResult>}
  */
 export async function exercisePackage(installResult, opts = {}) {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, seccompBpf = true } = opts;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, seccompBpf = true, trace = true } = opts;
   const pkg = { name: installResult?.package?.name ?? 'unknown', version: installResult?.package?.version ?? '0.0.0' };
   const empty = (program, error) => ({ package: pkg, program, run: { exitCode: -1, durationMs: 0, timedOut: false },
     output: { stdout: '', stderr: '' }, trace: null, evidence: null, error });
@@ -86,7 +94,7 @@ export async function exercisePackage(installResult, opts = {}) {
   const homeDir = join(workDir, 'home');
   const traceDir = join(workDir, 'trace');
   for (const d of [homeDir, traceDir]) mkdirSync(d, { recursive: true });
-  const id = nextRunId(traceDir);
+  const id = nextRunId(installDir, traceDir);
   const traceFile = join(traceDir, `exercise-${id}.log`);
   // The program sits in the install directory so require('<name>') and import('<name>') resolve through its
   // node_modules exactly as they would in a victim's project. .cjs: CommonJS regardless of any package.json.
@@ -95,7 +103,9 @@ export async function exercisePackage(installResult, opts = {}) {
 
   const nodeBin = process.execPath;
   const prefix = dirname(dirname(nodeBin));
-  const command = buildStraceCommand({ traceFile, command: `"${nodeBin}" "${programFile}"`, seccompBpf });
+  const nodeCommand = `"${nodeBin}" "${programFile}"`;
+  // trace:false exists only to measure tracing overhead (live script); a run without a trace has no evidence.
+  const command = trace ? buildStraceCommand({ traceFile, command: nodeCommand, seccompBpf }) : nodeCommand;
 
   const started = Date.now();
   let exec;
@@ -128,7 +138,7 @@ export async function exercisePackage(installResult, opts = {}) {
       installDir,
       nodePrefix: prefix,
     });
-  } else if (!error) {
+  } else if (trace && !error) {
     error = 'tracing was requested but strace produced no trace file';
   }
   // A non-zero exit is not an error here: the program exits 0 itself, so anything else means the package
