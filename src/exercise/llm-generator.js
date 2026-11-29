@@ -189,7 +189,11 @@ export const SAFETY_RULES = [
   } },
   { id: 'network-global', test: (src) =>
     // Node 24 has fetch and WebSocket as globals: no require needed, so the module rule would not see them.
-    /(?<![.\w$])(fetch|WebSocket|XMLHttpRequest|EventSource)\b|\b(globalThis|global|self)\s*\.\s*(fetch|WebSocket|XMLHttpRequest|EventSource)\b/.exec(src)?.[0] ?? null },
+    // Red-team finding RT-3: `const g = globalThis; g.fetch(...)` passed, because only `globalThis.fetch` was
+    // looked for. A program has no reason to take globalThis/global as a value, so any use other than a plain
+    // timer/console member is rejected.
+    /(?<![.\w$])(fetch|WebSocket|XMLHttpRequest|EventSource)\b|\b(globalThis|global|self)\s*\.\s*(fetch|WebSocket|XMLHttpRequest|EventSource)\b/.exec(src)?.[0]
+      ?? /(?<![.\w$'"`])(globalThis|global)(?![\w$])(?![ \t]+[A-Za-z])(?!\s*\[)(?!\s*\.\s*(setTimeout|setInterval|setImmediate|clearTimeout|clearInterval|clearImmediate|console|Promise|Buffer|queueMicrotask)\b)/.exec(src)?.[0] ?? null },
   { id: 'dynamic-code', test: (src) => /\beval\s*\(|\bFunction\s*\(|\bnew\s+Function\b|\bset(?:Timeout|Interval|Immediate)\s*\(\s*['"`]|\[\s*['"`]constructor['"`]\s*\]|\bconstructor\s*\(\s*['"`]/.exec(src)?.[0] ?? null },
   { id: 'computed-require', test: (src) => {
     // require/import of a name we cannot read off the source could load a forbidden module by a computed name.
@@ -201,7 +205,8 @@ export const SAFETY_RULES = [
     // Reading one named variable is allowed (a lib checking NODE_ENV); dumping, enumerating, destructuring or
     // indexing it is not, and neither is reaching process by a computed key.
     /\bprocess\s*\.\s*env\b(?!\s*\.\s*[A-Za-z_$])|\bprocess\s*\[/.exec(src)?.[0] ?? null },
-  { id: 'process-escape', test: (src) => /\bprocess\s*\.\s*(binding|_linkedBinding|dlopen|chdir|kill|setuid|setgid|umask)\b/.exec(src)?.[0] ?? null },
+  // getBuiltinModule (Node 22+) loads any built-in, by a computed name, without require: RT-3.
+  { id: 'process-escape', test: (src) => /\bprocess\s*\.\s*(binding|_linkedBinding|dlopen|chdir|kill|setuid|setgid|umask|getBuiltinModule)\b/.exec(src)?.[0] ?? null },
   { id: 'fs-write', test: (src) => {
     // A write-family call must name a relative path literally, so we can see it stays in the scratch cwd.
     const re = new RegExp(`(?:^|[^\\w$])(${FS_WRITES.map(reEscape).join('|')})\\s*\\(`, 'g');
