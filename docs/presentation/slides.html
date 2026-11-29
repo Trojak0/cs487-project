@@ -100,6 +100,8 @@ strong { font-weight: 700; }
 .card.bad { border-top: 0.25em solid var(--bad); }
 .card.warn { border-top: 0.25em solid var(--warn); }
 .card h3 { font-size: 0.95em; }
+.card.ok, .card.bad, .card.warn { color: var(--fg); }
+.card.ok h3 { color: var(--ok); } .card.bad h3 { color: var(--bad); } .card.warn h3 { color: var(--warn); }
 .card ul { font-size: 0.82em; }
 
 /* WHAT / HOW / WHY stage layout */
@@ -144,7 +146,7 @@ th { color: var(--muted); font-weight: 600; font-size: 0.85em; text-transform: u
 .result.next { border-left-color: var(--warn); }
 .cite { font-size: 0.58em; color: var(--muted); }
 .cite a { color: inherit; }
-.num { font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* bar chart (cost/latency slide) */
 svg.dia .bar-ex { fill: var(--sbx); } svg.dia .bar-cl { fill: var(--llm); fill-opacity: 0.85; } svg.dia .bar-in { fill: var(--host); }
 svg.dia .grid { stroke: var(--line); stroke-width: 1; }
@@ -278,8 +280,8 @@ body.deck .controls { display: flex; }
 <section class="slide" data-title="Why now">
   <div class="kicker">Why now</div>
   <h2>npm is closing the install door. The payload moves to <code>require()</code>.</h2>
-  <div class="cols" style="--n:2;flex:1;min-height:0;grid-template-columns:1.15fr 1fr">
-    <div class="fill" style="align-items:flex-start">
+  <div class="cols" style="--n:2;flex:1;min-height:0;grid-template-columns:1.1fr 1fr;grid-template-rows:minmax(0,1fr)">
+    <div class="fill">
       <svg class="dia" viewBox="0 0 640 450" role="img" aria-label="Four steps: install scripts were the attack path in 2025; npm 11 skips dependency scripts until approved; npm 12 closes the install-hook path; attackers move to require and API time, which TASTER's stage 4 exercise run catches">
         <rect x="10" y="8" width="620" height="82" rx="10" class="b bad"/>
         <text x="28" y="40" class="t">2025: install scripts are the attack path</text>
@@ -302,8 +304,9 @@ body.deck .controls { display: flex; }
     <div style="display:flex;flex-direction:column;gap:0.6em;min-width:0">
       <div class="card sbx"><h3>TASTER answer 1: stage 4 exercise run</h3><ul><li>Imports each direct dependency and calls its exports, sandboxed and traced.</li><li>Live: a <code>require()</code>-time attack was install-SAFE and <strong>BLOCKED</strong> by stage 4.</li></ul></div>
       <div class="card host"><h3>TASTER answer 2: evidence for the approval</h3><ul><li>"Approve <code>esbuild</code>'s postinstall?" We ran it in the sandbox: traced, judged <span class="ok"><strong>SAFE</strong></span>.</li><li>Approve with a recording, not a guess.</li></ul></div>
-      <div class="shot" style="flex:1;min-height:0"><img src="../../demo-files/03-mandelbrot-after-install.png" alt="Terminal: npm ci on the host after the check; npm 11 warns that dependency install scripts were skipped until approved"></div>
-      <p class="tiny muted" style="margin:0">Our screenshot <code>demo-files/03</code>: npm 11's approve-scripts warning on the host.</p>
+      <div class="card warn"><h3>Seen in our own demo (<code>demo-files/03</code>, npm 11)</h3><pre style="margin:0.2em 0 0;font-size:0.72em"><code>npm warn install-scripts Run
+  `npm install-scripts ls` to review, or
+  `npm install-scripts approve &lt;pkg&gt;` to allow</code></pre></div>
     </div>
   </div>
   <p class="cite">Sources: nx.dev/blog/s1ngularity-postmortem · securitylabs.datadoghq.com (Shai-Hulud 2.0) · socket.dev/glossary/shai-hulud (npm 12, July 2026)</p>
@@ -472,8 +475,8 @@ body.deck .controls { display: flex; }
   <div class="head"><span class="stagenum">4</span><h2>Test program and exercise run</h2><span class="badge done">built · live run</span><span class="badge llm">LLM optional</span><span class="badge sbx">sandbox</span></div>
   <div class="www">
     <div><h3>What</h3><ul><li>A tiny program that <code>require()</code>s the package and <strong>calls its exports</strong>.</li><li>Run traced in the same sandbox.</li></ul></div>
-    <div><h3>How</h3><ul><li>Generator: deterministic template, or Claude-written and then checked.</li><li>Runs inside MXC under the same strace setup.</li><li>Produces Evidence with <code>source: 'exercise'</code>, so every later stage reads it unchanged.</li></ul></div>
-    <div><h3>Why</h3><ul><li><strong>13 of 30</strong> real malicious samples we drew declare no install script. They attack when imported.</li><li>Install tracing cannot see them. This stage can.</li></ul>
+    <div><h3>How</h3><ul><li>Generator: deterministic template, or Claude-written and then checked.</li><li>Runs inside MXC under the same strace setup.</li><li>Produces Evidence with <code>source: 'exercise'</code>, so every later stage reads it unchanged.</li><li><strong>Three runs</strong> per direct dependency: <strong>load</strong> (just <code>require()</code>), <strong>template API</strong> (call every export), <strong>LLM API</strong> (realistic calls from the README).</li><li>Guards: package timers fast-forwarded, fake decoy credentials in the env, template sweep after the model's program.</li></ul></div>
+    <div><h3>Why</h3><ul><li><strong>13 of 30</strong> real malicious samples we drew declare no install script. They attack when imported.</li><li>Install tracing cannot see them. This stage can.</li><li>A <strong>load run</strong> is judged like an install script. An <strong>API run</strong> decides only when MALICIOUS: real APIs open servers (esbuild's <code>serve()</code> listens).</li></ul>
       <div class="rej"><b>Rejected:</b> static reachability analysis of the exports. Obfuscation and dynamic <code>require</code> defeat it.</div></div>
   </div>
   <div class="result" data-key="exercise-live"><span class="rk">Live run</span><code>require-time-pkg</code>: install <span class="ok"><strong>SAFE</strong></span> → template run <span class="bad"><strong>MALICIOUS</strong></span> (CRED_ACCESS, EXFIL_PATTERN, NETWORK_OUT) in <strong>1.6 s</strong>; the Haiku-written program also MALICIOUS ($0.00046). On <code>api-time-pkg</code> only the LLM program reached the token-gated <code>sync()</code>. Tracing overhead of an exercise run: <strong>0.99x</strong>.</div>
@@ -490,7 +493,7 @@ body.deck .controls { display: flex; }
     <div class="st host"><b>one log per script</b>merged afterwards</div>
   </div>
   <div class="www">
-    <div><h3>What</h3><ul><li>Every process start, file access and network attempt made by <strong>install scripts</strong>, dependencies included.</li></ul></div>
+    <div><h3>What</h3><ul><li>Every process start, file access and network attempt made by <strong>install scripts</strong>, dependencies included, and by the <strong>exercise runs</strong>.</li></ul></div>
     <div><h3>How</h3><ul><li>npm's <code>--script-shell</code> points at our wrapper, so npm runs at full speed and only scripts are filmed.</li><li><code>--seccomp-bpf</code>: the kernel stops the process only on syscalls we trace.</li><li>Who did it comes from npm's own <code>npm_package_name</code>, not text matching.</li></ul></div>
     <div><h3>Why</h3><ul><li>Obfuscated JavaScript still has to call <code>open()</code> and <code>connect()</code>.</li><li>About <strong>1.3x</strong> overhead, versus <strong>4.7-7.7x</strong> when tracing all of npm.</li><li>ptrace works unprivileged inside the sandbox.</li></ul>
       <div class="rej"><b>Rejected:</b> eBPF (needs root); tracing all of npm (slow, and npm's own noise buries the signal).</div></div>
@@ -537,7 +540,7 @@ body.deck .controls { display: flex; }
 
 <!-- ============================== 14. STAGE 8 ============================== -->
 <section class="slide" data-title="Stage 8: Judge">
-  <div class="head"><span class="stagenum">8</span><h2>Judge: explainable rules, then a learned "System One"</h2><span class="badge done">rules built</span><span class="badge done">Jev built</span><span class="badge wip">placeholder weights</span></div>
+  <div class="head"><span class="stagenum">8</span><h2>Judge: rules + a learned "System One"</h2><span class="badge done">built</span><span class="badge wip">Jev: placeholder weights</span></div>
   <div class="cols" style="--n:2;flex:1;min-height:0">
     <div class="card host" style="font-size:0.9em"><h3>8a Rules: severity tiers, no scores</h3>
       <table class="small">
@@ -547,14 +550,14 @@ body.deck .controls { display: flex; }
       </table>
       <ul><li>Each finding names the rule, the script and the exact evidence.</li><li>The baseline the learned judge must beat.</li></ul></div>
     <div class="card llm" style="font-size:0.9em;display:flex;flex-direction:column"><h3>8b Jev: learned judge with confidence</h3>
-      <ul><li>Plain-JS <strong>logistic regression</strong> over features from every stage.</li><li>Calibrated <code>pMalicious</code>; confidence = max(p, 1-p). Top features shown, signed.</li></ul>
+      <ul><li>Plain-JS <strong>logistic regression</strong> over features from every stage.</li><li>Calibrated <code>pMalicious</code>; confidence = max(p, 1-p). Top features shown, signed.</li><li><strong>Hard floor:</strong> never ALLOW past a rules HIGH, a contradiction or an injection.</li><li><strong>Placeholder guard:</strong> until trained on real runs, Jev may only agree with the rules or ask for review.</li></ul>
       <div class="fill">
         <svg class="dia" viewBox="0 0 600 150" role="img" aria-label="Decision band: low probability allow, middle manual review, high block">
           <rect x="20" y="30" width="200" height="56" class="zone-ok"/><text x="120" y="65" text-anchor="middle" class="t">ALLOW</text>
           <rect x="220" y="30" width="170" height="56" class="zone-warn"/><text x="305" y="58" text-anchor="middle" class="t">MANUAL</text><text x="305" y="78" text-anchor="middle" class="s">REVIEW</text>
           <rect x="390" y="30" width="190" height="56" class="zone-bad"/><text x="485" y="65" text-anchor="middle" class="t">BLOCK</text>
           <text x="20" y="112" class="s">p(malicious) = 0</text><text x="580" y="112" text-anchor="end" class="s">1</text>
-          <text x="300" y="140" text-anchor="middle" class="s">thresholds set on labeled data, not by intuition</text>
+          <text x="300" y="140" text-anchor="middle" class="s">ALLOW ≤ 0.05 · BLOCK ≥ 0.90 (to re-set on real eval data)</text>
         </svg>
       </div></div>
   </div>
@@ -800,7 +803,7 @@ body.deck .controls { display: flex; }
           <rect x="130" y="34" width="14" height="34" class="bar-in"/>
           <rect x="144" y="34" width="439" height="34" class="bar-ex"/>
           <rect x="144" y="74" width="93" height="18" class="bar-cl"/>
-          <text x="560" y="24" class="m">45.3 s</text>
+          <text x="583" y="26" text-anchor="end" class="m">45.3 s</text>
           <text x="245" y="88" class="s">claims 9.3 s, overlaps</text>
           <!-- no-llm: install 1.5 s, exercise 21.4 s -->
           <text x="120" y="156" text-anchor="end" class="t">--no-llm</text>
@@ -969,7 +972,7 @@ body.deck .controls { display: flex; }
   <div class="cols" style="--n:2">
     <ul>
       <li><strong>Sleep past the timeout / wait for a date:</strong> real. Package timers are fast-forwarded; a timeout is reported, never a PASS.</li>
-      <li><strong>Detect the sandbox:</strong> the check itself (reading <code>/proc</code>, probing network) is visible as syscalls.</li>
+      <li><strong>Detect the sandbox:</strong> real, and <strong>open</strong>. <code>TracerPid</code> cannot be hidden from a ptrace tracer; the <code>/proc</code> reads are traced but look like noise today.</li>
       <li><strong>Tamper with the trace:</strong> detected by RT-7 (not yet wired into <code>taster check</code>); prevention, streaming the trace out of reach, is designed.</li>
     </ul>
     <ul>
