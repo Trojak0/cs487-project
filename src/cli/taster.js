@@ -144,7 +144,7 @@ export function renderReport(r, o = {}) {
 
   const detailed = r.packages.filter(hasFindings);
   for (const p of detailed) {
-    log(bold(`\n${printable(p.name)}@${printable(p.version)}`) + dim(`  ${p.direct ? (p.group ?? 'dependency') : 'transitive'}${p.scriptsRan.length ? `; ran ${p.scriptsRan.join(', ')}` : ''}`));
+    log(bold(`\n${printable(p.name)}@${printable(p.version)}`) + dim(`  ${p.direct ? (p.group ?? 'dependency') : 'transitive'}${p.scriptsRan.length ? `; ran ${printable(p.scriptsRan.join(', '))}` : ''}`));
     if (p.rules?.install?.findings.length) {
       log(`  install    rules ${p.rules.install.verdict}`);
       for (const f of p.rules.install.findings) log(`             ${fmtFinding(f)}`);
