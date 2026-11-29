@@ -9,12 +9,12 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 | Stage | State | Where |
 |---|---|---|
 | 1 Install in sandbox | **Done for tarballs and whole projects.** A `project` source pins the tree on the host, downloads it with `npm cache add` (no scripts, no extraction) and runs `npm ci --offline` in the sandbox. Single registry packages still need the egress proxy. | `src/install/install.js`, `src/install/project.js` |
-| 5 Trace | **Done for the install run.** strace inside the sandbox, scripts-only by default (about 1.3x overhead on a no-dependency package). The *exercise* run (stage 4's generated program) is not built. | `src/trace/strace.js`, `src/trace/merge.js` |
+| 5 Trace | **Done for the install run.** strace inside the sandbox, scripts-only by default (about 1.3x overhead on a no-dependency package). The *exercise* run is built on `next/exercise` (stage 4 row). | `src/trace/strace.js`, `src/trace/merge.js` |
 | 6 Normalize | **Done.** Process tree, per-script origin (dependencies included), path categories, behavior tags, DNS names decoded from payloads, sendmsg/sendmmsg destinations. | `src/trace/normalize.js`, `src/trace/parse.js`, `src/trace/dns.js`, `src/trace/report.js` |
 | 8 Judge (rules) | **Done.** The baseline the learned judge must beat. | `src/verdict/verdict.js` |
 | 2 Metadata / typosquat | Not started | |
 | 3 Claims extraction | Not started | |
-| 4 Test-program generation + exercise run | Not started | |
+| 4 Test-program generation + exercise run | **Built on `next/exercise` (local, needs review).** After the sandboxed install, a test program (deterministic template, or Claude-written and statically filtered, falling back to the template) loads the package and calls its API in the same sandbox under strace; Evidence `source: 'exercise'`, origin `exercise:<package>`, judged by the same rules. require-time and api-time fixtures: install SAFE, exercise MALICIOUS. Design: `docs/design-exercise.md`; live run: `docs/live-runs/exercise.md`. `npm run demo:exercise`, `npm run live:exercise`. | `src/exercise/` |
 | 7 Claims vs observed | Not started | needs 3 and a traced exercise run |
 | 8 Learned judge + confidence (Jev) | Not started | must return the `Verdict` shape |
 | Evaluation harness + dataset | **In progress (Petr + Claude).** Sample draw and fetcher done, verified on the VM (30 of 30 fetched). Runner, report and the benign half are not built. | `src/eval/select.js`, `src/eval/fetch.js`, `datasets/malicious-draw.json` |

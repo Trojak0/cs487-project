@@ -5,7 +5,9 @@
 // a person can read a verdict and check each claim against the trace. This is also the baseline that the
 // learned judge is compared against.
 //
-// Only activity from install scripts counts (origin 'lifecycle:...'). npm's own behavior is baseline.
+// Only activity from the package counts: install scripts (origin 'lifecycle:...') and, for a stage 4 exercise
+// run, the test program with the package loaded in it (origin 'exercise:<package>'). npm's own behavior is
+// baseline. An install trace never carries an 'exercise' origin, so install verdicts are unchanged by that.
 //
 // Severity decides the verdict:
 //   any HIGH           -> MALICIOUS   (no legitimate install script does this)
@@ -15,7 +17,7 @@
 // failed, and the script's intent is the same either way.
 import { basename } from 'node:path';
 
-const isScript = (origin) => typeof origin === 'string' && origin.startsWith('lifecycle');
+const isScript = (origin) => typeof origin === 'string' && (origin.startsWith('lifecycle') || origin.startsWith('exercise'));
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
 const SEND_KINDS = new Set(['connect', 'sendto', 'sendmsg', 'sendmmsg']);
 const WRITE_OPS = new Set(['write', 'rename', 'delete', 'mkdir', 'symlink', 'link', 'chmod', 'chown']);
@@ -136,13 +138,18 @@ export function judge(ev) {
 
   // Things that make the verdict less trustworthy are said out loud, not left to be discovered.
   const notes = [];
-  if (ev.traceScope !== 'scripts') {
+  if (ev.source === 'exercise') {
+    // Every process in an exercise trace is the test program, which runs the package in-process, so a wide
+    // trace scope does not blur attribution here. What it cannot do is tell the program from the package.
+    notes.push('Exercise run: the test program and the package share one process, so what the program itself did is attributed to the package (generated programs are filtered for that reason).');
+    if (!ev.processes.some((p) => isScript(p.origin))) notes.push('The exercise program did not run, so there was nothing to analyze.');
+  } else if (ev.traceScope !== 'scripts') {
     notes.push(`The trace covers more than install scripts (scope: ${ev.traceScope ?? 'unknown'}). A dependency's script can be treated as npm's own activity here, so this verdict can miss it.`);
   }
   if (ev.stats?.unparsedLines > 0) {
     notes.push(`${ev.stats.unparsedLines} of ${ev.stats.rawLines} trace lines could not be parsed; the evidence may be incomplete.`);
   }
-  if (!ev.processes.some((p) => isScript(p.origin))) {
+  if (ev.source !== 'exercise' && !ev.processes.some((p) => isScript(p.origin))) {
     notes.push('No install scripts ran, so there was nothing to analyze.');
   }
   return { verdict, findings, notes };

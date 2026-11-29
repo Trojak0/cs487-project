@@ -176,6 +176,8 @@ const sorted = (set) => [...set].sort((a, b) => a - b);
  * @param {string} [ctx.installDir]  directory holding node_modules (category 'package')
  * @param {string} [ctx.nodePrefix]  node install prefix (category 'runtime')
  * @param {string} [ctx.source]      'install' | 'exercise'
+ * @param {string} [ctx.defaultOrigin]  origin for processes no script boundary claims. Default 'lifecycle:unknown'
+ *   for scripts-only traces, 'npm' otherwise. The exercise run passes 'exercise:<package>'.
  */
 export function normalizeTrace(rawText, ctx = {}) {
   const { events, stats: parseStats } = parseTrace(rawText);
@@ -185,7 +187,9 @@ export function normalizeTrace(rawText, ctx = {}) {
   // Scripts-only traces: npm itself told us who ran each script (see buildScriptShellWrapper), which also
   // covers dependencies. Text matching above only knows the top package's scripts, so it is not used here.
   const scriptsOnly = ctx.traceScope === 'scripts';
-  const defaultOrigin = scriptsOnly ? 'lifecycle:unknown' : 'npm';
+  // ctx.defaultOrigin: a trace whose every process belongs to one known workload (the stage 4 exercise run:
+  // our test program plus the package it loaded, no npm at all) labels everything with that origin.
+  const defaultOrigin = ctx.defaultOrigin ?? (scriptsOnly ? 'lifecycle:unknown' : 'npm');
   const rootOrigin = new Map();
   for (const sr of ctx.scriptsRun ?? []) {
     rootOrigin.set(sr.pid, sr.package && sr.event ? `lifecycle:${sr.package}:${sr.event}` : 'lifecycle:unknown');
