@@ -55,6 +55,15 @@ test('outcome: a check that could not run is FAILED, never PASS', () => {
   assert.equal(decide([pkg({ exercise: { skipped: null, runs: [] } })]).outcome, 'FAILED');
 });
 
+test('outcome: a stage that crashed (claims, Jev) is FAILED, not a silent PASS', () => {
+  // Jev throws for every package when weights.json no longer matches the feature list (loadWeights refuses
+  // it, rightly); compare and Jev can only ADD reasons, so a missing stage used to leave a clean PASS.
+  const r = decide([pkg({ jev: null, stageErrors: [{ stage: 'jev', error: 'weights: featureVersion 2 does not match code 3; retrain' }] })]);
+  assert.equal(r.outcome, 'FAILED');
+  assert.ok(r.reasons.some((x) => x.stage === 'jev' && /featureVersion/.test(x.why)), JSON.stringify(r.reasons));
+  assert.equal(decide([pkg({ claims: null, stageErrors: [{ stage: 'claims', error: 'boom' }] })]).outcome, 'FAILED');
+});
+
 test('outcome: --fast (exercise skipped on purpose) is not a failure', () => {
   assert.equal(decide([pkg({ exercise: { skipped: '--fast', runs: [] } })]).outcome, 'PASS');
 });

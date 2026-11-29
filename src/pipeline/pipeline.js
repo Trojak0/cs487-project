@@ -57,7 +57,8 @@ const DEFAULT_CONCURRENCY = 4;
  *            run it rides on. (With today's placeholder weights Jev can only BLOCK what the rules already
  *            call MALICIOUS; see thresholds.js.)
  *   FAILED   the check did not complete: the install failed, nothing was traced, there is no rules verdict,
- *            or a direct dependency's exercise run produced no evidence. No evidence is not evidence of
+ *            a direct dependency's exercise run produced no evidence, or the claims or Jev stage threw for a
+ *            package. No evidence is not evidence of
  *            safety, so a broken check is never PASS (and never only REVIEW).
  *   REVIEW   something a person should read first: a SUSPICIOUS rules verdict (install, or the load run), a HIGH
  *            comparison finding (a claim the package broke, an injection attempt), a HIGH metadata finding,
@@ -74,7 +75,7 @@ const DEFAULT_CONCURRENCY = 4;
  *             exercise?: { skipped?: string|null, runs: Array<{ kind: 'load'|'api', generator: string, env?: Record<string,string>|null, verdict: import('../verdict/types.js').Verdict|null, error?: string|null }> }|null,
  *             comparison?: import('../compare/types.js').Comparison|null,
  *             metadata?: import('../metadata/types.js').MetadataReport|null,
- *             jev?: import('../jev/types.js').JevResult|null }> }} input
+ *             jev?: import('../jev/types.js').JevResult|null, stageErrors?: Array<{ stage: string, error: string }> }> }} input
  * @returns {{ outcome: 'PASS'|'BLOCKED'|'REVIEW'|'FAILED', reasons: Array<{ outcome: string, stage: string, package: string|null, why: string }> }}
  */
 export function combineOutcome({ installError, traced, projectVerdict, packages = [] }) {
@@ -102,6 +103,9 @@ export function combineOutcome({ installError, traced, projectVerdict, packages 
       }
       if (!(ex.runs ?? []).length) add('FAILED', 'exercise', id(p), 'no exercise run happened');
     }
+    // Compare and Jev can only ADD reasons, so a stage that crashed would otherwise leave a clean PASS (e.g. Jev
+    // refusing weights.json after a feature change without retraining: every package, silently).
+    for (const e of p.stageErrors ?? []) add('FAILED', e.stage, id(p), `the ${e.stage} stage failed: ${e.error}`);
     const cmpHigh = [...new Set((p.comparison?.findings ?? []).filter((f) => f.severity === 'HIGH').map((f) => f.rule))];
     if (cmpHigh.length) add('REVIEW', 'compare', id(p), `claims vs behavior: ${cmpHigh.join(', ')}`);
     const metaHigh = [...new Set((p.metadata?.findings ?? []).filter((f) => f.severity === 'HIGH').map((f) => f.rule))];
@@ -313,6 +317,7 @@ export async function checkProject(dir, opts = {}) {
     group: p.topLevel ? direct.get(p.name) ?? null : null,
     scriptNames: scriptNamesOf(p),
     scriptsRan: [...new Set(scriptNamesOf(p).flatMap((n) => scripted.get(n) ?? []))],
+    stageErrors: [], // a stage that threw for this package; combineOutcome makes each one FAILED
   }));
   const versionsOf = new Map();
   for (const p of pkgs) for (const n of p.scriptNames) versionsOf.set(n, (versionsOf.get(n) ?? 0) + 1);
@@ -340,6 +345,7 @@ export async function checkProject(dir, opts = {}) {
       } catch (e) {
         // extractClaims falls back to static on model trouble; a throw here is a bug, kept visible.
         p.claims = null;
+        p.stageErrors.push({ stage: 'claims', error: msg(e) });
         notes.push(`claims for ${p.name}@${p.version} failed: ${msg(e)}`);
       }
       if (p.claims?._llm) llmCalls.push({ stage: 'claims', package: `${p.name}@${p.version}`, model: p.claims.model, usd: p.claims._llm.usd, ms: p.claims._llm.ms });
@@ -428,6 +434,7 @@ export async function checkProject(dir, opts = {}) {
       });
     } catch (e) {
       p.jev = null;
+      p.stageErrors.push({ stage: 'jev', error: msg(e) });
       notes.push(`Jev failed for ${p.name}@${p.version}: ${msg(e)}`);
     }
   }
@@ -465,6 +472,7 @@ function finish({ project, workDir, install, installEvidence, projectVerdict, pa
         })),
       },
       rules: p.rules,
+      stageErrors: p.stageErrors,
       comparison: p.comparison,
       jev: p.jev,
     })),
