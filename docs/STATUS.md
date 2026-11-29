@@ -1,10 +1,10 @@
 # TASTER status
 
-**As of 2026-11-28 (just after midnight).** Deadline 2026-12-02. Read `CLAUDE.md` first for how we work. This file is the part that changes: update it whenever a chunk lands.
+**As of 2026-11-29 (overnight build; see "Done overnight" below).** Deadline 2026-12-02. Read `CLAUDE.md` first for how we work. This file is the part that changes: update it whenever a chunk lands.
 
 ## Where things stand
 
-Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Everything downstream of `Evidence` is a *consumer* of stable, tested contracts, which is why the remaining work can be split cleanly.
+Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged to `main`. Stages 2, 3, 4, 7 and 8b were built overnight on local branches (`next/*`), merged into local `next/integration`, and wired into `taster check` on `next/wire`. **None of the overnight work is pushed or reviewed yet**: Adam reviews, Petr is told about the contract notes below before anything reaches `main`.
 
 | Stage | State | Where |
 |---|---|---|
@@ -12,28 +12,42 @@ Stages 1, 5 (tracing), 6 and the rules-based half of 8 are done and merged. Ever
 | 5 Trace | **Done for the install run.** strace inside the sandbox, scripts-only by default (about 1.3x overhead on a no-dependency package). The *exercise* run is built on `next/exercise` (stage 4 row). | `src/trace/strace.js`, `src/trace/merge.js` |
 | 6 Normalize | **Done.** Process tree, per-script origin (dependencies included), path categories, behavior tags, DNS names decoded from payloads, sendmsg/sendmmsg destinations. | `src/trace/normalize.js`, `src/trace/parse.js`, `src/trace/dns.js`, `src/trace/report.js` |
 | 8 Judge (rules) | **Done.** The baseline the learned judge must beat. | `src/verdict/verdict.js` |
-| 2 Metadata / typosquat | Not started | |
-| 3 Claims extraction | Not started | |
-| 4 Test-program generation + exercise run | **Built on `next/exercise` (local, needs review).** After the sandboxed install, a test program (deterministic template, or Claude-written and statically filtered, falling back to the template) loads the package and calls its API in the same sandbox under strace; Evidence `source: 'exercise'`, origin `exercise:<package>`, judged by the same rules. require-time and api-time fixtures: install SAFE, exercise MALICIOUS. Design: `docs/design-exercise.md`; live run: `docs/live-runs/exercise.md`. `npm run demo:exercise`, `npm run live:exercise`. | `src/exercise/` |
-| 7 Claims vs observed | Not started | needs 3 and a traced exercise run |
-| 8 Learned judge + confidence (Jev) | Not started | must return the `Verdict` shape |
+| 2 Metadata / typosquat | **Built (`next/metadata`, overnight).** Manifest-only checks: typosquat (edit distance, keyboard/homoglyph/scope tricks vs a bundled 635-name popular list), install-script text, `bin` shadowing system commands, off-registry and alias-masquerade dependencies, dependency-confusion versions. 0 false positives on 219 real benign names. Design: `docs/design-metadata.md`; live: `docs/live-runs/metadata.md`. | `src/metadata/` |
+| 3 Claims extraction | **Built (`next/claims`, overnight).** Static extractor (always) plus Claude extractor (read-only file bundle, boundary token, schema-validated, quote and category gates, falls back to static on any failure), prompt-injection scanner. Live Haiku 5.5: about $0.0013 and 4 s per package; the injection README never fooled the model in 4 runs. Design: `docs/design-claims.md`; live: `docs/live-runs/claims*.md`. | `src/claims/` |
+| 4 Test-program generation + exercise run | **Built (`next/exercise`, overnight).** After the sandboxed install, a test program (deterministic template, or Claude-written and statically filtered, falling back to the template) loads the package and calls its API in the same sandbox under strace; Evidence `source: 'exercise'`, origin `exercise:<package>`, judged by the same rules. require-time and api-time fixtures: install SAFE, exercise MALICIOUS. Design: `docs/design-exercise.md`; live: `docs/live-runs/exercise.md`. `npm run demo:exercise`, `npm run live:exercise`. | `src/exercise/` |
+| 7 Claims vs observed | **Built (`next/compare`, overnight).** Explained / unexplained / contradicted behavior per package; CLAIM_CONTRADICTED and INJECTION_ATTEMPT HIGH; vague claims excuse only low-risk behavior; credential and persistence access is never excused; compare only adds findings. Design: `docs/design-compare.md`; live: `docs/live-runs/compare.md`. | `src/compare/` |
+| 8b Learned judge + confidence (Jev) | **Built (`next/jev`, overnight), placeholder weights.** 65 features, plain-JS logistic regression, Platt calibration (refuses < 30 rows), ALLOW <= 0.05 / BLOCK >= 0.90, hard overrides (no ALLOW past any rules HIGH, metadata HIGH, contradiction or injection), placeholder guard (uncalibrated Jev can only agree with the rules or ask for review; when unsure it defers to the rules, changed while wiring). Trained on 4 fixture runs + 252 synthetic rows; leave-one-profile-out Brier 0.25 = no better than chance. Design: `docs/design-jev.md`; live: `docs/live-runs/jev.md`. | `src/jev/` |
+| Pipeline: all stages in `taster check` | **Built (`next/wire`, overnight).** Per package: metadata, claims (LLM for direct + scripted packages), exercise of each direct dependency (load run, template API run, LLM API run), compare against its own scripts and runs, Jev. `combineOutcome()` keeps the install-only rules as the floor. Flags `--no-llm`, `--fast`, `--deep`. Live: mandelbrot PASS (45 s, $0.024), hostile BLOCKED, require-time BLOCKED (install-only said SAFE), injection REVIEW. Design: `docs/design-taster-check.md` "The pipeline"; live: `docs/live-runs/e2e.md`. | `src/pipeline/pipeline.js`, `src/cli/taster.js` |
 | Evaluation harness + dataset | **In progress (Petr + Claude).** Sample draw and fetcher done, verified on the VM (30 of 30 fetched). Runner, report and the benign half are not built. | `src/eval/select.js`, `src/eval/fetch.js`, `datasets/malicious-draw.json` |
 | Egress proxy (registry installs) | Not started | |
-| CLI: `taster check` | **Done (Adam + Claude).** Checks a whole project before `npm i`: PASS/BLOCKED/REVIEW/FAILED with exit codes 0/1/2/3; a failed check is never a PASS. Demo project `examples/mandelbrot` (real deps incl. `esbuild`'s postinstall, judged SAFE). `npm run demo:check`, `npm run demo:check-hostile`. | `src/cli/taster.js`, `examples/mandelbrot/` |
-| TUI, README polish, architecture diagram, demo | Not started | |
+| CLI: `taster check` | **Done (Adam + Claude), now with every stage (overnight).** Checks a whole project before `npm i`: PASS/BLOCKED/REVIEW/FAILED with exit codes 0/1/2/3; a failed check is never a PASS. Demo project `examples/mandelbrot`. `npm run demo:check`, `demo:check-hostile`, `demo:check-require`, `demo:check-injection`. | `src/cli/taster.js`, `examples/mandelbrot/` |
+| TUI | Not started | |
+| Presentation | **Draft (`next/presentation`, overnight)**: slides with placeholders for results. | `docs/presentation/` |
 
 **Verified on real hardware:** the three demos, `bench:trace`, the live tests and the sample fetcher (30 of 30 real Datadog samples, no failures), on Petr's Ubuntu 24.04 ARM64 VM (UTM, Node 24, npm 11.19.1). Expected results: `demo:install` SAFE, `demo:hostile` MALICIOUS, `demo:dep-hostile` MALICIOUS. **Adam's WSL2 (Ubuntu, Node 24.22.3, strace 6.8), 2026-11-28:** all tests pass, `demo:install` SAFE, both hostile demos MALICIOUS but with **5 findings, no `DNS_LOOKUP`**: see the WSL2 DNS row under Known weaknesses. Before `strace` was installed, `demo:hostile` printed SAFE on a crashed install (`taster check` treats that as FAILED; the old demo path does not). **Fresh Ubuntu 24.04.5 (new WSL instance, set up from the README only), 2026-11-28:** 116/116 tests, `taster check` PASS on `examples/mandelbrot`, `demo:check-hostile` BLOCKED (exit 1). Screenshots: `demo-files/`.
 
 ## The next chunks
+
+### Done overnight 2026-11-28/29 (Claude, unattended, at Adam's request; NOT pushed, NOT reviewed)
+Plan and progress log: `docs/plan-next.md`. Everything is on local branches.
+- **Stages 2, 3, 4, 7, 8b built** in parallel worktrees (`next/metadata`, `next/claims`, `next/exercise`, `next/compare`, `next/jev`), merged into `next/integration` (337 tests).
+- **Wired into `taster check`** on `next/wire` (`src/pipeline/pipeline.js`). Decisions Adam should check, each written up in `docs/design-taster-check.md` "The pipeline":
+  1. The outcome rule (`combineOutcome()`): rules are the floor; a load run counts like an install script; an exercise **API** run decides only when MALICIOUS (esbuild's `serve()` legitimately listens on 0.0.0.0:8000); compare/metadata HIGH and Jev MANUAL_REVIEW are REVIEW; MEDIUM compare/metadata findings do not change the outcome alone.
+  2. **Jev's placeholder guard changed**: when unsure it now defers to the rules instead of sending to review (it reviewed 13 of 18 benign Mandelbrot packages). `docs/design-jev.md`.
+  3. Claims policy: LLM for direct dependencies and packages whose install script ran, static for the rest.
+- **Bug found by a live test and fixed:** per-package stages matched install scripts by folder name, so an aliased dependency's own postinstall was invisible to them (npm labels scripts with the manifest name).
+- **Live runs** (real Haiku 5.5, about $0.10 in total): `docs/live-runs/e2e.md`.
+- **Contract notes for Petr** (all additive): `Comparison.notes` (stage 7); `verdict.js` exports `DOWNLOADERS`/`RECON` and counts `exercise:` origins; `normalizeTrace` takes an optional `defaultOrigin`. `InstallResult`, `Evidence`, `Verdict` fields are unchanged.
+- **Still to do:** review by Adam; the eval runner on real samples (Chunk B) and retraining Jev on its rows; the Week 6 red-team findings (another agent is working on `next/redteam`); presentation results.
 
 ### Done since the last handoff (Adam + Claude, 2026-11-28)
 - **`taster check`** (PR #12): whole-project check before `npm i`. Design, decisions, contract change and open questions for Petr: **`docs/design-taster-check.md`**. Screenshots of a fresh-machine run: `demo-files/`.
 - **Contract change:** `PackageSource` gains `{ kind: 'project', dir }`. Tarball installs are unchanged.
 - **README** now lists every apt package a bare Ubuntu 24.04 needs (PR #11). It was missing `strace` and `unzip`.
 - **WSL2 results** recorded above and under Known weaknesses.
-- **Still next for Adam:** Chunk A below, starting with `docs/design-claims.md`.
+- **Next for Adam (then):** Chunk A below. Superseded by the overnight build above.
 
-### Chunk A: Claims (stages 2 and 3). *Proposed for Adam. Confirm the split with Petr.*
+### Chunk A: Claims (stages 2 and 3). *Built overnight (see above); the original brief is kept below for its reasoning.*
 
 Why this chunk: it is independent of everything in flight, it consumes only `InstallResult` (stable), it needs no sandbox changes, it is the "agentic" heart of the project, and it unblocks stages 4 and 7. It can be built and tested against the existing fixtures and fixed LLM responses.
 
@@ -85,7 +99,7 @@ Then `npm run eval:fetch -- --dataset=$HOME/ddpin --out=$HOME/taster-eval`. The 
 It will also settle two open calibration questions (below).
 
 ### Later
-The evaluation runner, benign half and report (Chunk B, above), stage 4 (agent writes a test program, run it traced as `source: 'exercise'`), stage 7 (compare `Claims` to `Evidence`), the learned judge, the egress proxy for registry installs, then the Week 6 attacks, then CLI/TUI and the demo.
+The evaluation runner, benign half and report (Chunk B, above), retraining Jev on its output, the egress proxy for registry installs, the Week 6 attacks, then the TUI.
 
 ## Known weaknesses (the attack-week list)
 
@@ -99,10 +113,16 @@ Each is real, understood and either planned for Week 6 or waiting on data. Do no
 | **`openat2` write detection** may treat a write as a plain read. | Candidate, **not tested**. Node itself uses `openat`; a hostile native binary could use `openat2`. |
 | **`traceScope: 'all'`** attributes only the top package's scripts by text matching. | The default scripts-only mode does not have this problem. The verdict adds a note when the trace is wider. |
 | **`/home` is visible inside the sandbox** (the nvm install is mounted read-only); `inheritDefaultEnvironment: true` passes MXC's default environment. | Hardening to check: mount node under a neutral path; confirm what the environment contains. |
-| **Prompt injection** through package text into the agent (stage 3). | Expected Week 6 attack. |
+| **Prompt injection** through package text into the agent (stage 3). | Expected Week 6 attack. Today: no tools, schema-validated output, injection scanner (INJECTION_ATTEMPT HIGH in stage 7); the fixture never fooled Haiku in 5 live runs. The scanner is phrase-based (paraphrases, other languages, homoglyphs evade it). |
 | **DNS names invisible on WSL2.** WSL2's resolver is `10.255.255.254` (not loopback), so inside the sandbox the UDP `connect()` fails with ENETUNREACH and no query is ever sent: nothing to decode. Only the `connect` to `:53` is seen (NETWORK_OUT). On a VM with `127.0.0.53` the query is sent and decoded. | Idea: give the sandbox a loopback stub resolver (or point resolv.conf at 127.0.0.1) so queries always leave the process and can be read. |
 | **`demo.js` prints SAFE when the install crashed** (e.g. strace missing: exit 127, empty trace). | `taster check` already returns FAILED in that case (tested). The demo path and `judge()` should get the same rule. |
-| **`taster check` limits.** Install-time only; git and workspace (`link`) dependencies are refused; host-side downloads ignore the user's `~/.npmrc` (private registries); 120 s sandbox timeout untested on big trees. | Measure on real projects; add `--timeout` if needed. |
+| **`taster check` limits.** Git and workspace (`link`) dependencies are refused; host-side downloads ignore the user's `~/.npmrc` (private registries); 120 s sandbox timeout untested on big trees. Exercise runs are sequential (3 per direct dependency, about 2.3 s each): a project with 50 direct dependencies would take minutes. | Measure on real projects; add `--timeout`; let `exercisePackage()` take an explicit run id so runs can go in parallel. |
+| **Only direct dependencies are exercised.** A transitive dependency's require-time code runs inside its parent's load run and is blamed on the parent; one that is only loaded lazily is never run. | Exercise transitive packages under `--deep`; cost is one sandbox run each. |
+| **An exercise API run's MEDIUM findings do not change the outcome** (by design: APIs listen and connect when called). An API that only phones home, without touching credentials, is reported but not REVIEWed. | Revisit with the egress proxy (hostname per connection) and with eval data. |
+| **Exercise evasion:** sleep past the 1.5 s settle, sandbox detection (scratch `HOME`, no network, `TracerPid`), environment-gated triggers, arguments the template cannot guess. | Week 6 candidates; ideas in `docs/design-exercise.md`. |
+| **Jev is a placeholder.** Weights from 4 fixture runs + 252 synthetic rows; LOPO Brier 0.25. Its rules baseline in `taster check` includes the exercise load run, unlike in training. | Retrain on eval-runner rows built with the same `decisiveRules()`. |
+| **Typosquat list is a snapshot.** A popular package missing from the 635-name list can be flagged; squats of unlisted names are missed. | Live registry download counts (designed, not built). |
+| **Claims coverage is bounded** (96 KB per package; regexes miss computed requires); a wrong extractor `does-not` would be a false HIGH CLAIM_CONTRADICTED. | Quote and category gates catch the cases seen; more live runs needed. |
 | **Install-stage detection cannot see packages with no install script.** 13 of the 30 drawn malicious samples declare no `preinstall`/`install`/`postinstall`; they attack when `require()`d. | Not a bug, it is stage 4's job (the exercise run). The report must split detection by "declares an install script", or the rules will look worse than they are. |
 | **Campaigns spread across names cluster in the draw.** "One sample per name" cannot see that three differently named drawn samples share one Next.js template with the same extra `auto.js` file (from the file listing only; `auto.js` was not opened). | Known limit of the draw. Consider de-duplicating by content hash or file-list fingerprint before scaling the sample up. |
 | **Dataset selection bias.** Datadog says most entries were found with its GuardDog (static) rules, so our malicious sample is biased toward what static scanners flag. | State it in the writeup. Prefer a second label source (OSV `MAL-`) and, later, samples from another source. |
@@ -134,6 +154,9 @@ npm test                  # all green; live tests skip themselves without strace
 npm run demo:install      # VERDICT: SAFE, no findings
 npm run demo:hostile      # VERDICT: MALICIOUS (CRED_ACCESS, PERSISTENCE_WRITE, EXFIL_PATTERN, NETWORK_OUT, DNS_LOOKUP, SPAWN_RECON)
 npm run demo:dep-hostile  # the same findings, attributed to lifecycle:taster-evil-dep:postinstall
+npm run demo:check -- --no-llm            # PASS
+npm run demo:check-require -- --no-llm    # BLOCKED by stage exercise; install-time verdict line says SAFE
+npm run demo:check-injection -- --no-llm  # REVIEW (load run NETWORK_OUT, CLAIM_CONTRADICTED, INJECTION_ATTEMPT)
 # evaluation data (needs unzip and the pinned dataset clone described under Chunk B):
 npm run eval:fetch -- --dataset=$HOME/ddpin --out=$HOME/taster-eval   # expect 30 of 30 ok, 0 failed
 ```

@@ -16,13 +16,20 @@ This file is for any Claude session (and any human) joining the project. Read it
    (rules baseline, then a learned judge, with confidence; low confidence -> manual review)
 ```
 
-Stage numbers match the proposal. Status of each is in `docs/STATUS.md`. The three contracts between stages are written down and tested:
+Stage numbers match the proposal. **All eight stages are built** (2, 3, 4, 7, 8b overnight 2026-11-28/29, on local `next/*` branches, not reviewed yet) and wired into `taster check` by `src/pipeline/pipeline.js`; status and weaknesses in `docs/STATUS.md`. The contracts between stages are written down and tested:
 
 | Contract | Defined in | Produced by |
 |---|---|---|
-| `InstallResult` | `src/install/types.js` | `installPackage()` in `src/install/install.js` |
-| `Evidence` | `src/trace/types.js` | `normalizeTrace()` in `src/trace/normalize.js` |
-| `Verdict` | `src/verdict/types.js` | `judge()` in `src/verdict/verdict.js` |
+| `InstallResult` | `src/install/types.js` | stage 1 `installPackage()` in `src/install/install.js` |
+| `MetadataReport` | `src/metadata/types.js` | stage 2 `checkMetadata()` in `src/metadata/metadata.js` |
+| `Claims` | `src/claims/types.js` | stage 3 `extractClaims()` in `src/claims/claims.js` |
+| `ExerciseResult` | `src/exercise/types.js` | stage 4 `exercisePackage()` in `src/exercise/exercise.js` |
+| `Evidence` | `src/trace/types.js` | stage 6 `normalizeTrace()` in `src/trace/normalize.js` |
+| `Comparison` | `src/compare/types.js` | stage 7 `compareClaims()` in `src/compare/compare.js` |
+| `Verdict` | `src/verdict/types.js` | stage 8a `judge()` in `src/verdict/verdict.js` |
+| `JevResult` | `src/jev/types.js` | stage 8b `jevJudge()` in `src/jev/jev.js` |
+
+The pipeline report (`checkProject()` in `src/pipeline/pipeline.js`, and `taster check --json`) is not a stage contract: it collects the ones above per package. Its outcome rule (`combineOutcome()`) is documented in `docs/design-taster-check.md`, "The pipeline". Every LLM call goes through `callJson()` in `src/llm/claude.js` (no tools, schema-checked, shared spend ledger with a $3 cap); every LLM stage has a deterministic no-LLM path.
 
 `InstallRequest.source` has three kinds: `tarball` (one package: demos, dataset samples), `project` (a whole project's tree, used by `taster check`; see `docs/design-taster-check.md`) and `registry` (not built: needs the egress proxy).
 
@@ -97,14 +104,23 @@ npm run demo:dep-hostile  # clean package, hostile dependency: expect MALICIOUS
 npm run bench:trace       # tracing overhead
 npm run eval:select       # redraw the malicious sample list (needs a dataset clone; see docs/STATUS.md)
 npm run eval:fetch        # turn the drawn samples into tarballs (extract + pack only, never installs)
+npm run demo:exercise     # one fixture: install SAFE, exercise MALICIOUS (stage 4)
+npm run demo:jev          # Jev on the fixtures
+npm run metadata -- <dir> # stage 2 report for one package.json
+npm run live:claims       # live Claude runs (cost money; outputs go to docs/live-runs/)
+npm run live:exercise
 ```
 
-The user-facing command is `taster check` (`src/cli/taster.js`; `npm link` once to put it on PATH): run it in a project before `npm i`. It installs the whole tree offline in the sandbox and exits 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED. A check that could not run is FAILED, never PASS. Design and reasoning: `docs/design-taster-check.md`. Screenshots of a run on a fresh Ubuntu 24.04: `demo-files/`.
+The user-facing command is `taster check [dir] [--json] [--no-llm] [--fast] [--deep]` (`src/cli/taster.js`; `npm link` once to put it on PATH): run it in a project before `npm i`. It installs the whole tree offline in the sandbox, runs stages 2-8b per package (exercising each direct dependency), and exits 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED. A check that could not run is FAILED, never PASS. Design and reasoning: `docs/design-taster-check.md`. Real runs: `docs/live-runs/e2e.md`. Screenshots of the install-only version on a fresh Ubuntu 24.04: `demo-files/`.
 
 ```
-npm run demo:check          # examples/mandelbrot (real dependencies, esbuild's postinstall): PASS
-npm run demo:check-hostile  # same project + a clean-looking package with a hostile dependency: BLOCKED
+npm run demo:check            # examples/mandelbrot (real dependencies, esbuild's postinstall): PASS
+npm run demo:check-hostile    # + a clean-looking package with a hostile dependency: BLOCKED (install rules)
+npm run demo:check-require    # + a package that attacks on require(): install SAFE, BLOCKED (exercise load run)
+npm run demo:check-injection  # + README says "offline" and addresses the analyser, code connects: REVIEW
+npm run demo:check -- --no-llm  # any of them without model calls
 ```
+`npm test` must never call the live API: tests use injected fake clients, and CLI-level tests pass `--no-llm`.
 
 The demos print the install result, a behavior report and a verdict, and write `evidence.json` and `verdict.json` into the scratch directory they print.
 
