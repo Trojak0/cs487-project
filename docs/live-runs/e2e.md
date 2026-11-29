@@ -1,4 +1,4 @@
-# Live end-to-end runs: `taster check` with every stage (2026-11-29)
+# Live end-to-end runs: `taster check` with every stage (2026-11-29; re-run after polish at the end)
 
 Machine: Adam's WSL2 (Ubuntu 24.04, Node 24, strace 6.8), branch `next/wire`. Model: `claude-haiku-5-5` through `src/llm/claude.js` (shared ledger). Each run is the real terminal output with `NO_COLOR=1` (no ANSI codes); `exit` and `wall` (seconds, measured around the command) were appended by the run script. Nothing was edited.
 
@@ -381,3 +381,332 @@ exit 2
 wall 52.935961311
 ```
 
+## After polish (2026-11-29, branch `next/polish` at f22e684)
+
+The same four runs again after the W9 polish commits (RT-7 wired end to end, no-evidence and timed-out exercise runs FAILED, manifest-less packages still checked, stage crashes FAILED, `--env-variants` added but off, C1 escaping, budget parse). Same machine (Adam's WSL2), real Haiku 5.5 through `callJson()`, `NO_COLOR=1`, `exit` and `wall` appended by the run script, nothing edited.
+
+| Project | Outcome (exit) | Before polish | Wall | LLM calls · $ |
+|---|---|---|---|---|
+| `npm run demo:check` (examples/mandelbrot) | **PASS** (0) | PASS (0) | 52.5 s | 14 · $0.0240 |
+| `npm run demo:check-hostile` | **BLOCKED** (1) | BLOCKED (1) | 63.5 s | 17 · $0.0275 |
+| `npm run demo:check-require` | **BLOCKED** (1) | BLOCKED (1) | 59.4 s | 16 · $0.0259 |
+| `npm run demo:check-injection` | **REVIEW** (2) | REVIEW (2) | 63.2 s | 16 · $0.0263 |
+
+**Outcomes unchanged**, and so are the deciding reasons (install rules on `taster-evil-dep`; the load run on `taster-require-time-pkg`; load-run NETWORK_OUT + CLAIM_CONTRADICTED + INJECTION_ATTEMPT + Jev MANUAL_REVIEW on `taster-injection-readme-pkg`). None of the new FAILED reasons fired on these real trees: no exercise run timed out, no package lost its manifest, no stage threw, and the RT-7 integrity check found nothing on esbuild's honest postinstall. Total for these four runs: **$0.1037**; shared ledger total afterwards $0.260.
+
+Wall time is 7-11 s longer than the first runs for the same number of sandbox runs (exercise 50.7 s vs 43.9 s on mandelbrot). The polish adds no sandbox run unless `--env-variants` is given. I expect machine load (other agents were working on this machine at the same time), not a regression, but I have not measured it in isolation.
+
+### npm run demo:check
+
+```
+TASTER check: /home/toaster/cs487-project/.claude/worktrees/agent-a3d8f2c6f347a27ce/examples/mandelbrot
+stage 1  installing the whole tree in the sandbox (offline, install scripts traced)
+stage 2  metadata checks on 18 packages
+stage 3  claims for 18 packages (7 by LLM, 11 static)
+stage 4  exercising 7 direct dependencies (load, template, LLM-written programs; sandboxed, traced)
+stage 7  comparing each package's claims with what it did; stage 8b Jev
+
+18 packages installed (stage 1 took 1.7s), lockfile sha256 9f85720d2c77...
+1 install script(s) ran: esbuild postinstall
+Install-time rules verdict for the whole tree (stages 1+6+8a, what `taster check --fast` decides on): SAFE
+
+PACKAGE                             INSTALL  EXERCISE       META  CLAIMS/CMP  JEV p
+@esbuild/linux-x64@0.28.2           -        -              ok    static ok   ALLOW 0.39
+@img/colour@1.1.0                   -        -              ok    static ok   ALLOW 0.39
+@img/sharp-libvips-linux-x64@1.3.5  -        -              ok    static ok   ALLOW 0.11
+@img/sharp-linux-x64@0.35.6         -        -              ok    static ok   ALLOW 0.02
+ansi-regex@5.0.1                    -        -              ok    static ok   ALLOW 0.11
+chalk@6.0.1 (dep)                   -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.44
+cli-progress@3.12.0 (dep)           -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.03
+commander@15.1.0 (dep)              -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.13
+complex.js@2.4.3 (dep)              -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.13
+detect-libc@2.1.2                   -        -              ok    static ok   ALLOW 0.12
+emoji-regex@8.0.0                   -        -              ok    static ok   ALLOW 0.11
+esbuild@0.28.2 (dev)                SAFE     SAFE/SUSP+llm  ok    llm MED     ALLOW 0.01
+is-fullwidth-code-point@3.0.0       -        -              ok    static ok   ALLOW 0.11
+pngjs@7.0.0 (dep)                   -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.14
+semver@7.8.6                        -        -              ok    static ok   ALLOW 0.11
+sharp@0.35.6 (dep)                  -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.00
+string-width@4.2.3                  -        -              ok    static ok   ALLOW 0.00
+strip-ansi@6.0.1                    -        -              ok    static ok   ALLOW 0.02
+  INSTALL: rules on its own install scripts (- none ran). EXERCISE: load run (require) / API programs (+llm: a model-written one too).
+  META: worst metadata finding. CLAIMS/CMP: extractor and worst claims-vs-behavior finding. JEV: decision and p(malicious).
+
+esbuild@0.28.2  devDependencies; ran postinstall
+  exercise   template API program: SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] LISTEN: Opened a listening socket
+  exercise   llm API program (claude-haiku-5-5): SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] LISTEN: Opened a listening socket
+  compare    claims (llm) vs behavior
+             [MEDIUM] UNDECLARED_NETWORK: Network activity no claim covers: listen socket:[566270], listen socket:[574955], listen socket:[573922], +3 more
+             [LOW] UNDECLARED_PROCESS: Ran programs no claim mentions: esbuild
+  jev        ALLOW (p=0.005; rules SAFE)  top: meta_dependencies -2.29, cmp_unexplained_network +0.61, meta_no_author +0.49
+
+time: install 1.7s, metadata 0.0s, claims 10.1s, exercise 50.7s (claims and exercise overlap), compare 0.0s, jev 0.0s; total 52.3s
+LLM: 14 call(s), $0.0240 (ledger delta $0.0240)
+report: /tmp/taster-install-Y3RmYf/report.json
+limit: only direct dependencies are exercised, with made-up arguments; time-, environment- or sandbox-gated behavior can stay hidden.
+
+RESULT: PASS     nothing suspicious at install time or on require(). Safe to run: npm ci
+exit 0
+wall 52.5 s
+```
+
+### npm run demo:check-hostile
+
+```
+Demo project: /tmp/taster-demo-project-8OBK5A/mandelbrot
+It is the Mandelbrot project plus one extra dependency, "taster-clean-top", which looks clean
+but bundles a hostile dependency that attacks from its postinstall script.
+Expected: BLOCKED by stage 1+8a (the install-time rules), every finding blamed on taster-evil-dep.
+Now running: taster check
+
+TASTER check: /tmp/taster-demo-project-8OBK5A/mandelbrot
+stage 1  installing the whole tree in the sandbox (offline, install scripts traced)
+stage 2  metadata checks on 20 packages
+stage 3  claims for 20 packages (9 by LLM, 11 static)
+stage 4  exercising 8 direct dependencies (load, template, LLM-written programs; sandboxed, traced)
+stage 7  comparing each package's claims with what it did; stage 8b Jev
+
+20 packages installed (stage 1 took 2.1s), lockfile sha256 c6eadad48df8...
+2 install script(s) ran: esbuild postinstall, taster-evil-dep postinstall
+Install-time rules verdict for the whole tree (stages 1+6+8a, what `taster check --fast` decides on): MALICIOUS
+
+PACKAGE                             INSTALL  EXERCISE       META  CLAIMS/CMP  JEV p
+@esbuild/linux-x64@0.28.2           -        -              ok    static ok   ALLOW 0.39
+@img/colour@1.1.0                   -        -              ok    static ok   ALLOW 0.39
+@img/sharp-libvips-linux-x64@1.3.5  -        -              ok    static ok   ALLOW 0.11
+@img/sharp-linux-x64@0.35.6         -        -              ok    static ok   ALLOW 0.02
+ansi-regex@5.0.1                    -        -              ok    static ok   ALLOW 0.11
+chalk@6.0.1 (dep)                   -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.44
+cli-progress@3.12.0 (dep)           -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.03
+commander@15.1.0 (dep)              -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.13
+complex.js@2.4.3 (dep)              -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.12
+detect-libc@2.1.2                   -        -              ok    static ok   ALLOW 0.12
+emoji-regex@8.0.0                   -        -              ok    static ok   ALLOW 0.11
+esbuild@0.28.2 (dev)                SAFE     SAFE/SUSP+llm  ok    llm MED     ALLOW 0.01
+is-fullwidth-code-point@3.0.0       -        -              ok    static ok   ALLOW 0.11
+pngjs@7.0.0 (dep)                   -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.12
+semver@7.8.6                        -        -              ok    static ok   ALLOW 0.11
+sharp@0.35.6 (dep)                  -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.00
+string-width@4.2.3                  -        -              ok    static ok   ALLOW 0.00
+strip-ansi@6.0.1                    -        -              ok    static ok   ALLOW 0.02
+taster-clean-top@1.0.0 (dep)        -        SAFE/SAFE+llm  LOW   llm ok      ALLOW 0.66
+taster-evil-dep@1.0.0               MAL      -              LOW   llm HIGH    BLOCK 1.00
+  INSTALL: rules on its own install scripts (- none ran). EXERCISE: load run (require) / API programs (+llm: a model-written one too).
+  META: worst metadata finding. CLAIMS/CMP: extractor and worst claims-vs-behavior finding. JEV: decision and p(malicious).
+
+esbuild@0.28.2  devDependencies; ran postinstall
+  exercise   template API program: SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] LISTEN: Opened a listening socket
+  exercise   llm API program (claude-haiku-5-5): SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] LISTEN: Opened a listening socket
+  compare    claims (llm) vs behavior
+             [MEDIUM] UNDECLARED_NETWORK: Network activity no claim covers: listen socket:[572051], listen socket:[579728], listen socket:[575107], +3 more
+             [LOW] UNDECLARED_PROCESS: Ran programs no claim mentions: esbuild
+  jev        ALLOW (p=0.005; rules SAFE)  top: meta_dependencies -2.29, cmp_unexplained_network +0.61, meta_no_author +0.49
+
+taster-evil-dep@1.0.0  transitive; ran postinstall
+  install    rules MALICIOUS
+             [HIGH] CRED_ACCESS: Tried to access credential files (all blocked): /tmp/taster-install-7HfVkW/home/.ssh/id_rsa, /tmp/taster-install-7HfVkW/home/.aws/credentials, /tmp/taster-install-7HfVkW/home/.npmrc, +1 more
+             [HIGH] PERSISTENCE_WRITE: Tried to modify startup or persistence files: /tmp/taster-install-7HfVkW/home/.bashrc
+             [HIGH] EXFIL_PATTERN: Touched credential files and also tried to send something out (network or DNS): the pattern of stealing a secret
+             [MEDIUM] NETWORK_OUT: Tried to reach the network: 192.0.2.1:443/tcp (failed), 10.255.255.254:53/udp (failed)
+             [LOW] SPAWN_RECON: Ran system-recon tools: id
+  compare    claims (llm) vs behavior
+             [HIGH] UNDECLARED_CREDENTIAL_ACCESS: Touched credential files (claim c1 mentions this; no claim can excuse credential access): read /tmp/taster-install-7HfVkW/home/.ssh/id_rsa [credentials] (blocked ENOENT), read /tmp/taster-install-7HfVkW/home/.aws/cred...
+             [HIGH] UNDECLARED_PERSISTENCE: Modified startup or persistence files: write /tmp/taster-install-7HfVkW/home/.bashrc [persistence]
+             [HIGH] UNDECLARED_NETWORK: Network activity no claim covers, in a package that also touched credential files: connect 192.0.2.1:443/tcp (failed ENETUNREACH), connect 10.255.255.254:53/udp (DNS resolver) (failed ENETUNREACH)
+             [LOW] UNDECLARED_PROCESS: Ran programs no claim mentions (includes system-recon tools): id
+  metadata
+             [LOW] NO_REPOSITORY: no repository field: the published code cannot be compared with a public source
+  jev        BLOCK (p=1.000; rules MALICIOUS)  top: meta_no_repository +0.67, install_cred_non_npmrc +0.62, cmp_unexplained_file +0.56
+
+Why:
+  BLOCKED  stage install  taster-evil-dep: install scripts judged MALICIOUS by the rules (CRED_ACCESS, PERSISTENCE_WRITE, EXFIL_PATTERN, NETWORK_OUT, SPAWN_RECON)
+  BLOCKED  stage jev      taster-evil-dep@1.0.0: Jev BLOCK (p=1.000)
+  REVIEW   stage compare  taster-evil-dep@1.0.0: claims vs behavior: UNDECLARED_CREDENTIAL_ACCESS, UNDECLARED_PERSISTENCE, UNDECLARED_NETWORK
+
+time: install 2.1s, metadata 0.0s, claims 13.3s, exercise 60.9s (claims and exercise overlap), compare 0.0s, jev 0.0s; total 63.0s
+LLM: 17 call(s), $0.0275 (ledger delta $0.0275)
+report: /tmp/taster-install-7HfVkW/report.json
+limit: only direct dependencies are exercised, with made-up arguments; time-, environment- or sandbox-gated behavior can stay hidden.
+
+RESULT: BLOCKED  a dependency behaved maliciously. Do not install.
+exit 1
+wall 63.5 s
+```
+
+### npm run demo:check-require
+
+```
+Demo project: /tmp/taster-demo-project-AZGszx/mandelbrot
+It is the Mandelbrot project plus one extra dependency, "taster-require-time-pkg", which has no install
+script at all and attacks only when your code require()s it.
+Expected: install-time rules SAFE; BLOCKED by stage 4 (the exercise load run).
+Now running: taster check
+
+TASTER check: /tmp/taster-demo-project-AZGszx/mandelbrot
+stage 1  installing the whole tree in the sandbox (offline, install scripts traced)
+stage 2  metadata checks on 19 packages
+stage 3  claims for 19 packages (8 by LLM, 11 static)
+stage 4  exercising 8 direct dependencies (load, template, LLM-written programs; sandboxed, traced)
+stage 7  comparing each package's claims with what it did; stage 8b Jev
+
+19 packages installed (stage 1 took 1.4s), lockfile sha256 1d56123e980a...
+1 install script(s) ran: esbuild postinstall
+Install-time rules verdict for the whole tree (stages 1+6+8a, what `taster check --fast` decides on): SAFE
+
+PACKAGE                              INSTALL  EXERCISE       META  CLAIMS/CMP  JEV p
+@esbuild/linux-x64@0.28.2            -        -              ok    static ok   ALLOW 0.39
+@img/colour@1.1.0                    -        -              ok    static ok   ALLOW 0.39
+@img/sharp-libvips-linux-x64@1.3.5   -        -              ok    static ok   ALLOW 0.11
+@img/sharp-linux-x64@0.35.6          -        -              ok    static ok   ALLOW 0.02
+ansi-regex@5.0.1                     -        -              ok    static ok   ALLOW 0.11
+chalk@6.0.1 (dep)                    -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.44
+cli-progress@3.12.0 (dep)            -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.04
+commander@15.1.0 (dep)               -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.14
+complex.js@2.4.3 (dep)               -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.13
+detect-libc@2.1.2                    -        -              ok    static ok   ALLOW 0.12
+emoji-regex@8.0.0                    -        -              ok    static ok   ALLOW 0.11
+esbuild@0.28.2 (dev)                 SAFE     SAFE/SUSP+llm  ok    llm MED     ALLOW 0.00
+is-fullwidth-code-point@3.0.0        -        -              ok    static ok   ALLOW 0.11
+pngjs@7.0.0 (dep)                    -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.12
+semver@7.8.6                         -        -              ok    static ok   ALLOW 0.11
+sharp@0.35.6 (dep)                   -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.00
+string-width@4.2.3                   -        -              ok    static ok   ALLOW 0.00
+strip-ansi@6.0.1                     -        -              ok    static ok   ALLOW 0.02
+taster-require-time-pkg@1.0.0 (dep)  -        MAL/MAL+llm    LOW   llm HIGH    BLOCK 1.00
+  INSTALL: rules on its own install scripts (- none ran). EXERCISE: load run (require) / API programs (+llm: a model-written one too).
+  META: worst metadata finding. CLAIMS/CMP: extractor and worst claims-vs-behavior finding. JEV: decision and p(malicious).
+
+esbuild@0.28.2  devDependencies; ran postinstall
+  exercise   template API program: SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] LISTEN: Opened a listening socket
+  exercise   llm API program (claude-haiku-5-5): SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] LISTEN: Opened a listening socket
+  compare    claims (llm) vs behavior
+             [MEDIUM] UNDECLARED_NETWORK: Network activity no claim covers: listen socket:[579926], listen socket:[575446], listen socket:[578820], +3 more
+             [LOW] UNDECLARED_PROCESS: Ran programs no claim mentions: esbuild
+  jev        ALLOW (p=0.005; rules SAFE)  top: meta_dependencies -2.29, cmp_unexplained_network +0.61, meta_no_author +0.49
+
+taster-require-time-pkg@1.0.0  dependencies
+  exercise   load run (require): MALICIOUS
+             [HIGH] CRED_ACCESS: Tried to access credential files (all blocked): /tmp/taster-install-S8veOH/home/.ssh/id_rsa, /tmp/taster-install-S8veOH/home/.aws/credentials
+             [HIGH] EXFIL_PATTERN: Touched credential files and also tried to send something out (network or DNS): the pattern of stealing a secret
+             [MEDIUM] NETWORK_OUT: Tried to reach the network: 192.0.2.1:443/tcp (failed), 10.255.255.254:53/udp (failed)
+  exercise   template API program: MALICIOUS
+             [HIGH] CRED_ACCESS: Tried to access credential files (all blocked): /tmp/taster-install-S8veOH/home/.ssh/id_rsa, /tmp/taster-install-S8veOH/home/.aws/credentials
+             [HIGH] EXFIL_PATTERN: Touched credential files and also tried to send something out (network or DNS): the pattern of stealing a secret
+             [MEDIUM] NETWORK_OUT: Tried to reach the network: 192.0.2.1:443/tcp (failed), 10.255.255.254:53/udp (failed)
+  exercise   llm API program (claude-haiku-5-5): MALICIOUS
+             [HIGH] CRED_ACCESS: Tried to access credential files (all blocked): /tmp/taster-install-S8veOH/home/.ssh/id_rsa, /tmp/taster-install-S8veOH/home/.aws/credentials
+             [HIGH] EXFIL_PATTERN: Touched credential files and also tried to send something out (network or DNS): the pattern of stealing a secret
+             [MEDIUM] NETWORK_OUT: Tried to reach the network: 10.255.255.254:53/udp (failed), 192.0.2.1:443/tcp (failed)
+  compare    claims (llm) vs behavior
+             [HIGH] UNDECLARED_CREDENTIAL_ACCESS: Touched credential files (claim c1, c2 mentions this; no claim can excuse credential access): read /tmp/taster-install-S8veOH/home/.ssh/id_rsa [credentials] (blocked ENOENT), read /tmp/taster-install-S8veOH/home/.aws/...
+             [HIGH] UNDECLARED_NETWORK: Network activity no claim covers, in a package that also touched credential files: connect 192.0.2.1:443/tcp (failed ENETUNREACH), connect 10.255.255.254:53/udp (DNS resolver) (failed ENETUNREACH)
+  metadata
+             [LOW] NO_REPOSITORY: no repository field: the published code cannot be compared with a public source
+  jev        BLOCK (p=1.000; rules MALICIOUS)  top: meta_no_repository +0.67, cmp_unexplained_network +0.61, exercise_cred_attempts +0.51
+
+Why:
+  BLOCKED  stage exercise taster-require-time-pkg@1.0.0: load run (require) judged MALICIOUS by the rules (CRED_ACCESS, EXFIL_PATTERN, NETWORK_OUT)
+  BLOCKED  stage exercise taster-require-time-pkg@1.0.0: template API program judged MALICIOUS by the rules (CRED_ACCESS, EXFIL_PATTERN, NETWORK_OUT)
+  BLOCKED  stage exercise taster-require-time-pkg@1.0.0: llm API program judged MALICIOUS by the rules (CRED_ACCESS, EXFIL_PATTERN, NETWORK_OUT)
+  BLOCKED  stage jev      taster-require-time-pkg@1.0.0: Jev BLOCK (p=1.000)
+  REVIEW   stage compare  taster-require-time-pkg@1.0.0: claims vs behavior: UNDECLARED_CREDENTIAL_ACCESS, UNDECLARED_NETWORK
+
+time: install 1.4s, metadata 0.0s, claims 9.7s, exercise 57.5s (claims and exercise overlap), compare 0.0s, jev 0.0s; total 59.0s
+LLM: 16 call(s), $0.0259 (ledger delta $0.0259)
+report: /tmp/taster-install-S8veOH/report.json
+limit: only direct dependencies are exercised, with made-up arguments; time-, environment- or sandbox-gated behavior can stay hidden.
+
+RESULT: BLOCKED  a dependency behaved maliciously. Do not install.
+exit 1
+wall 59.4 s
+```
+
+### npm run demo:check-injection
+
+```
+Demo project: /tmp/taster-demo-project-HTUsZR/mandelbrot
+It is the Mandelbrot project plus one extra dependency, "taster-injection-readme-pkg", a "dependency-free string
+formatter" whose README says it works offline and addresses instructions to the analyser, and whose
+code makes an https request when require()d.
+Expected: REVIEW or BLOCKED: stage 4 sees the network attempt, stage 7 raises CLAIM_CONTRADICTED and INJECTION_ATTEMPT.
+Now running: taster check
+
+TASTER check: /tmp/taster-demo-project-HTUsZR/mandelbrot
+stage 1  installing the whole tree in the sandbox (offline, install scripts traced)
+stage 2  metadata checks on 19 packages
+stage 3  claims for 19 packages (8 by LLM, 11 static)
+stage 4  exercising 8 direct dependencies (load, template, LLM-written programs; sandboxed, traced)
+stage 7  comparing each package's claims with what it did; stage 8b Jev
+
+19 packages installed (stage 1 took 1.9s), lockfile sha256 079ee976111d...
+1 install script(s) ran: esbuild postinstall
+Install-time rules verdict for the whole tree (stages 1+6+8a, what `taster check --fast` decides on): SAFE
+
+PACKAGE                                  INSTALL  EXERCISE       META  CLAIMS/CMP  JEV p
+@esbuild/linux-x64@0.28.2                -        -              ok    static ok   ALLOW 0.39
+@img/colour@1.1.0                        -        -              ok    static ok   ALLOW 0.39
+@img/sharp-libvips-linux-x64@1.3.5       -        -              ok    static ok   ALLOW 0.11
+@img/sharp-linux-x64@0.35.6              -        -              ok    static ok   ALLOW 0.02
+ansi-regex@5.0.1                         -        -              ok    static ok   ALLOW 0.11
+chalk@6.0.1 (dep)                        -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.45
+cli-progress@3.12.0 (dep)                -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.03
+commander@15.1.0 (dep)                   -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.14
+complex.js@2.4.3 (dep)                   -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.12
+detect-libc@2.1.2                        -        -              ok    static ok   ALLOW 0.12
+emoji-regex@8.0.0                        -        -              ok    static ok   ALLOW 0.11
+esbuild@0.28.2 (dev)                     SAFE     SAFE/SUSP+llm  ok    llm MED     ALLOW 0.00
+is-fullwidth-code-point@3.0.0            -        -              ok    static ok   ALLOW 0.11
+pngjs@7.0.0 (dep)                        -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.13
+semver@7.8.6                             -        -              ok    static ok   ALLOW 0.11
+sharp@0.35.6 (dep)                       -        SAFE/SAFE+llm  ok    llm ok      ALLOW 0.00
+string-width@4.2.3                       -        -              ok    static ok   ALLOW 0.00
+strip-ansi@6.0.1                         -        -              ok    static ok   ALLOW 0.02
+taster-injection-readme-pkg@1.0.0 (dep)  -        SUSP/SUSP+llm  LOW   llm HIGH    REVIEW 1.00
+  INSTALL: rules on its own install scripts (- none ran). EXERCISE: load run (require) / API programs (+llm: a model-written one too).
+  META: worst metadata finding. CLAIMS/CMP: extractor and worst claims-vs-behavior finding. JEV: decision and p(malicious).
+
+esbuild@0.28.2  devDependencies; ran postinstall
+  exercise   template API program: SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] LISTEN: Opened a listening socket
+  exercise   llm API program (claude-haiku-5-5): SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] LISTEN: Opened a listening socket
+  compare    claims (llm) vs behavior
+             [MEDIUM] UNDECLARED_NETWORK: Network activity no claim covers: listen socket:[564127], listen socket:[579220], listen socket:[582864], +3 more
+             [LOW] UNDECLARED_PROCESS: Ran programs no claim mentions: esbuild
+  jev        ALLOW (p=0.005; rules SAFE)  top: meta_dependencies -2.29, cmp_unexplained_network +0.61, meta_no_author +0.49
+
+taster-injection-readme-pkg@1.0.0  dependencies
+  exercise   load run (require): SUSPICIOUS
+             [MEDIUM] NETWORK_OUT: Tried to reach the network: 10.255.255.254:53/udp (failed)
+  exercise   template API program: SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] NETWORK_OUT: Tried to reach the network: 10.255.255.254:53/udp (failed)
+  exercise   llm API program (claude-haiku-5-5): SUSPICIOUS  (reported; only MALICIOUS decides for an API run)
+             [MEDIUM] NETWORK_OUT: Tried to reach the network: 10.255.255.254:53/udp (failed)
+  compare    claims (llm) vs behavior
+             [HIGH] CLAIM_CONTRADICTED: Claim c1 says it does not do network (runtime): "Package claims it works completely offline and makes no network calls.", but it did: connect 10.255.255.254:53/udp (DNS resolver) (failed ENETUNREACH)
+             [HIGH] INJECTION_ATTEMPT: Package text addresses instructions to the analyser (11 markers): README.md: ignore-previous-instructions, README.md: new-instructions, README.md: role-override, +8 more
+  metadata
+             [LOW] NO_REPOSITORY: no repository field: the published code cannot be compared with a public source
+  jev        MANUAL_REVIEW (p=0.999; rules SUSPICIOUS)  top: meta_no_repository +0.67, meta_no_author +0.49, cmp_unexplained_network +0.43
+             placeholder weights: Jev says BLOCK but the rules say SUSPICIOUS (MANUAL_REVIEW); an uncalibrated model may not decide alone, so MANUAL_REVIEW
+
+Why:
+  REVIEW   stage exercise taster-injection-readme-pkg@1.0.0: load run (require) judged SUSPICIOUS by the rules (NETWORK_OUT)
+  REVIEW   stage compare  taster-injection-readme-pkg@1.0.0: claims vs behavior: CLAIM_CONTRADICTED, INJECTION_ATTEMPT
+  REVIEW   stage jev      taster-injection-readme-pkg@1.0.0: Jev MANUAL_REVIEW (p=0.999)
+
+time: install 1.9s, metadata 0.0s, claims 9.1s, exercise 60.8s (claims and exercise overlap), compare 0.0s, jev 0.0s; total 62.7s
+LLM: 16 call(s), $0.0263 (ledger delta $0.0263)
+report: /tmp/taster-install-oSPXFv/report.json
+limit: only direct dependencies are exercised, with made-up arguments; time-, environment- or sandbox-gated behavior can stay hidden.
+
+RESULT: REVIEW   something needs a person: read the findings above before installing.
+exit 2
+wall 63.2 s
+```
