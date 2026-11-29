@@ -106,6 +106,37 @@ sudo apparmor_parser -r /etc/apparmor.d/bwrap
 ```
 WSL2 runs Microsoft's kernel and normally does not need this.
 
+## Check a project before installing it: `taster check`
+
+```bash
+npm link                     # once, from this repo: puts `taster` on your PATH
+cd path/to/your-project
+taster check && npm ci       # install only if the check passes
+```
+
+`taster check` installs the project's **whole dependency tree** inside the sandbox, with install scripts turned on and traced, then judges what those scripts did. Your machine never runs any of it.
+
+1. **Pin.** Uses the project's `package-lock.json` (or resolves one with `npm install --package-lock-only`, which runs nothing).
+2. **Download.** `npm cache add` fetches every tarball into a scratch cache, checked against the lockfile's integrity hashes. Nothing is unpacked or run.
+3. **Install in the sandbox.** `npm ci --offline` inside MXC, with no network, with only `package.json` and the lockfile copied in (never `.npmrc` or `.env`). Every install script runs under strace.
+4. **Judge.** The same normalizer and rules as the demos. Each finding names the package and script responsible.
+
+| Exit code | Result | Meaning |
+|---|---|---|
+| 0 | `PASS` | nothing suspicious ran at install time |
+| 1 | `BLOCKED` | a dependency did something malicious |
+| 2 | `REVIEW` | suspicious behavior; read the findings |
+| 3 | `FAILED` | the check could not finish, so this is **not** a pass |
+
+Try it on the demo project in [`examples/mandelbrot`](examples/mandelbrot/README.md):
+```bash
+npm run demo:check           # the Mandelbrot project: PASS (esbuild's postinstall is traced and judged SAFE)
+npm run demo:check-hostile   # the same project plus a clean-looking package with a hostile dependency: BLOCKED
+```
+Add `--json` for a machine-readable result.
+
+**Limits today:** only install-time behavior is checked (code that attacks when it is `require()`d needs stage 4); git and workspace (`link`) dependencies are refused with a clear message; downloads use the public registry and ignore your `~/.npmrc`.
+
 ## Notes
 - WSL: clone into the Linux filesystem (`~/`), not `/mnt/c/`.
 - API keys go in `.env` (copy `.env.example`). Never commit `.env`.
