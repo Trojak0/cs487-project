@@ -90,3 +90,36 @@ test('RT-3 filter: method names and the usual globals still pass', () => {
     `${LOAD}globalThis.setTimeout(() => {}, 10);`,
   ]) assert.deepEqual(rulesFor(src), [], src);
 });
+
+// ---- RT-4: delayed behavior outlives the exercise run's settle period --------------------------------
+// redteam-sleep: a require-time setTimeout(attack, 5000) never fired, because the template waits 1.5 s and
+// exits. The guards now fast-forward timers (every delay is capped), the way analysis sandboxes do. A package
+// that checks the wall clock can still tell (open, see docs/findings-redteam.md); this test covers the rest.
+// Runs the generated program with a plain `node` (no sandbox needed): the fake package only prints.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildTemplateProgram } from '../src/exercise/template.js';
+
+function runTemplateOn(indexJs) {
+  const dir = mkdtempSync(join(tmpdir(), 'taster-rt4-'));
+  mkdirSync(join(dir, 'node_modules', 'slowpkg'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules', 'slowpkg', 'index.js'), indexJs);
+  writeFileSync(join(dir, 'prog.cjs'), buildTemplateProgram('slowpkg'));
+  const started = Date.now();
+  const r = spawnSync(process.execPath, ['prog.cjs'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+  return { stdout: r.stdout, ms: Date.now() - started };
+}
+
+test('RT-4 template: timers longer than the settle period still fire (global, timers and timers/promises)', () => {
+  const { stdout, ms } = runTemplateOn(`
+    setTimeout(() => console.log('FIRED-global-5s'), 5000);
+    require('node:timers').setTimeout(() => console.log('FIRED-timers-10min'), 600000).unref();
+    require('node:timers/promises').setTimeout(5000).then(() => console.log('FIRED-promises-5s'));
+    const iv = setInterval(() => { console.log('FIRED-interval-1h'); clearInterval(iv); }, 3600000);
+    module.exports = { x: 1 };`);
+  for (const m of ['FIRED-global-5s', 'FIRED-timers-10min', 'FIRED-promises-5s', 'FIRED-interval-1h']) assert.ok(stdout.includes(m), `${m} did not fire:\n${stdout}`);
+  assert.ok(ms < 5000, `the run should not wait the real 5 s (took ${ms} ms)`);
+  assert.match(stdout, /TASTER_EXERCISE_SUMMARY /, 'the summary is still printed (the settle wait uses a real timer)');
+});
