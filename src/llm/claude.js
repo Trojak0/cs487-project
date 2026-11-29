@@ -36,6 +36,15 @@ const PRICES = {
 };
 const DEFAULT_BUDGET_USD = 3.0; // Adam's credit is $5; keep $2 untouched // total across all runs recorded in the ledger; raise with TASTER_LLM_BUDGET_USD
 
+/**
+ * The cap in dollars, from TASTER_LLM_BUDGET_USD. Anything that is not a finite number >= 0 gives the default:
+ * Number('abc') is NaN and `spent >= NaN` is always false, so a typo used to mean no cap at all.
+ */
+export function budgetUsd(raw = process.env.TASTER_LLM_BUDGET_USD) {
+  const n = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_BUDGET_USD;
+}
+
 let envLoaded = false;
 function loadEnv() {
   if (envLoaded) return;
@@ -64,7 +73,10 @@ export function costUsd(model, usage) {
 export function spentUsd(ledger = LEDGER) {
   if (!existsSync(ledger)) return 0;
   return readFileSync(ledger, 'utf8').split('\n').filter(Boolean)
-    .reduce((sum, line) => { try { return sum + (JSON.parse(line).usd ?? 0); } catch { return sum; } }, 0);
+    .reduce((sum, line) => {
+      // A non-numeric usd would turn the sum into a string ("0.1" + ...) or NaN, and NaN >= budget is false.
+      try { const usd = JSON.parse(line)?.usd; return typeof usd === 'number' && Number.isFinite(usd) ? sum + usd : sum; } catch { return sum; }
+    }, 0);
 }
 
 let clientPromise = null;
@@ -86,7 +98,7 @@ async function getClient() {
 export async function callJson(req) {
   const model = req.model ?? process.env.TASTER_MODEL ?? DEFAULT_MODEL;
   const ledger = req.ledger ?? LEDGER;
-  const budget = Number(process.env.TASTER_LLM_BUDGET_USD ?? DEFAULT_BUDGET_USD);
+  const budget = budgetUsd();
   if (!req.client && spentUsd(ledger) >= budget) {
     throw new Error(`LLM budget exhausted ($${spentUsd(ledger).toFixed(4)} of $${budget}); using the offline path`);
   }
