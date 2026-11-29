@@ -88,6 +88,6 @@ A real terminal Mandelbrot renderer. Its dependencies were picked to look like a
 - **Install time only.** Packages that attack when `require()`d (13 of the 30 drawn samples) need stage 4. `taster check` prints this limit on every run.
 - **Private registries:** host downloads use a scratch `HOME`, so the user's `~/.npmrc` (custom registry, auth) is ignored on purpose. Supporting them means passing registry config without passing tokens into the sandbox. Not designed yet.
 - **Timeout:** 120 s sandbox timeout, untested on big trees. Probably needs a `--timeout` flag.
-- **Should `judge()` itself refuse SAFE when the install failed?** Today `taster check` enforces it, but `demo.js` and (later) the eval runner call `judge()` directly. Petr's call, since `Verdict` is his contract. Option: add an `installError` input to `judge()` and a FAILED/UNKNOWN verdict.
+- ~~**Should `judge()` itself refuse SAFE when the install failed?**~~ **Decided (Petr, 2026-11-29): yes.** `judge(evidence, install)` now requires the install outcome and returns `UNKNOWN` (never SAFE) for a failed install with nothing found; findings still win. `taster check` maps `UNKNOWN` to FAILED. See `docs/STATUS.md` decisions.
 - **The eval runner could use project sources** to test "malicious package hidden in a real project", the evaluation scenario in the proposal. The `file:` tarball path makes that work offline.
 - **WSL2 DNS blind spot** (in STATUS known weaknesses): on WSL2 the resolver isn't loopback, so DNS queries never leave the process and names can't be decoded.

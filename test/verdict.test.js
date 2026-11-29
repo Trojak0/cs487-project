@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeTrace } from '../src/trace/normalize.js';
-import { judge, renderVerdict } from '../src/verdict/verdict.js';
+import { installOutcome, judge as judgeWith, renderVerdict } from '../src/verdict/verdict.js';
+
+// Most tests are about the evidence, so they judge an install that went fine. The tests near the end are
+// about what a failed install does; they pass their own outcome.
+const OK = { ok: true };
+const judge = (ev, install = OK) => judgeWith(ev, install);
 
 const S = 'lifecycle:evil-dep:postinstall';
 const proc = (o = {}) => ({ pid: 1, ppid: null, origin: S, exe: '/bin/sh', argv: ['sh', '-c', 'x'], ...o });
@@ -171,4 +176,46 @@ test('end to end: a hostile DEPENDENCY of a clean package is MALICIOUS, attribut
 
 test('renderVerdict: a SAFE verdict says there were no findings', () => {
   assert.match(renderVerdict(judge(evidence())), /VERDICT: SAFE\n {2}no findings/);
+});
+
+// ---- the install outcome: "no evidence" must never read as "safe" ------------------------------
+const FAILED = { ok: false, reason: 'npm exited with code 127' };
+
+test('judge needs the install outcome: omitting it is an error, not a silent "ok"', () => {
+  assert.throws(() => judgeWith(evidence()), /install outcome/);
+  assert.throws(() => judgeWith(evidence(), {}), /install outcome/);
+  assert.throws(() => judgeWith(evidence(), { ok: 'yes' }), /install outcome/);
+});
+
+test('a failed install with nothing found is UNKNOWN, never SAFE, and says why', () => {
+  const v = judge(evidence(), FAILED);
+  assert.equal(v.verdict, 'UNKNOWN');
+  assert.deepEqual(v.findings, []);
+  assert.match(v.notes.join(' '), /did not complete cleanly.*npm exited with code 127/);
+});
+
+test('a failed install does not hide what was found: HIGH is still MALICIOUS, MEDIUM still SUSPICIOUS', () => {
+  const high = judge(evidence({ files: [file({ path: '/h/.ssh/id_rsa', tags: ['credentials'], ok: false })] }), FAILED);
+  assert.equal(high.verdict, 'MALICIOUS');
+  assert.match(high.notes.join(' '), /did not complete cleanly/);
+  assert.equal(judge(evidence({ network: [net()] }), FAILED).verdict, 'SUSPICIOUS');
+});
+
+test('a clean install with nothing found is still SAFE', () => {
+  assert.equal(judge(evidence(), OK).verdict, 'SAFE');
+  assert.doesNotMatch(judge(evidence(), OK).notes.join(' '), /did not complete cleanly/);
+});
+
+test('installOutcome: ok only for a traced install with no error and no timeout', () => {
+  const good = { trace: '/t/strace.log', run: { exitCode: 0, durationMs: 5, timedOut: false } };
+  assert.deepEqual(installOutcome(good), { ok: true });
+  assert.deepEqual(installOutcome({ ...good, error: 'npm exited with code 127' }), { ok: false, reason: 'npm exited with code 127' });
+  assert.deepEqual(installOutcome({ ...good, trace: null }), { ok: false, reason: 'no trace was recorded' });
+  assert.deepEqual(installOutcome({ ...good, run: { ...good.run, timedOut: true } }), { ok: false, reason: 'the install timed out' });
+});
+
+test('renderVerdict shows UNKNOWN and the note explaining it', () => {
+  const text = renderVerdict(judge(evidence(), FAILED));
+  assert.match(text, /VERDICT: UNKNOWN/);
+  assert.match(text, /note: .*did not complete cleanly/);
 });

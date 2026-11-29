@@ -11,6 +11,11 @@
 //   any HIGH           -> MALICIOUS   (no legitimate install script does this)
 //   any MEDIUM or LOW  -> SUSPICIOUS  (benign packages sometimes do this; a person should look)
 //   nothing            -> SAFE
+// A fourth answer exists for a case where the first three would be a lie: if the install did not complete
+// cleanly (crashed, timed out, nothing traced) and nothing was found, the verdict is UNKNOWN, never SAFE.
+// An empty trace from a broken run looks exactly like a clean package, so judge() makes its caller say how
+// the install went (it is a required argument) and does not guess. Findings still win over a failed install:
+// malware often breaks the install it rides on.
 // Attempts count as much as successes. The sandbox is the only reason a blocked read of ~/.ssh/id_rsa
 // failed, and the script's intent is the same either way.
 import { basename } from 'node:path';
@@ -124,18 +129,38 @@ const RULES = [
 const ORDER = { HIGH: 0, MEDIUM: 1, LOW: 2 };
 
 /**
- * @param {ReturnType<import('../trace/normalize.js').normalizeTrace>} ev
- * @returns {{ verdict: 'SAFE'|'SUSPICIOUS'|'MALICIOUS', findings: Array<{rule:string, severity:string, origin:string, summary:string, evidence:Object[]}>, notes: string[] }}
+ * Did the install that produced the evidence complete cleanly? Anything else makes "nothing found" meaningless.
+ * @param {{ error?: string, trace: string|null, run: { timedOut: boolean } }} installResult  an InstallResult
+ * @returns {{ ok: boolean, reason?: string }}
  */
-export function judge(ev) {
+export function installOutcome(installResult) {
+  if (installResult.error) return { ok: false, reason: installResult.error };
+  if (!installResult.trace) return { ok: false, reason: 'no trace was recorded' };
+  if (installResult.run?.timedOut) return { ok: false, reason: 'the install timed out' };
+  return { ok: true };
+}
+
+/**
+ * @param {ReturnType<import('../trace/normalize.js').normalizeTrace>} ev
+ * @param {{ ok: boolean, reason?: string }} install  how the install went (see installOutcome). Required on purpose.
+ * @returns {{ verdict: 'SAFE'|'SUSPICIOUS'|'MALICIOUS'|'UNKNOWN', findings: Array<{rule:string, severity:string, origin:string, summary:string, evidence:Object[]}>, notes: string[] }}
+ */
+export function judge(ev, install) {
+  if (!install || typeof install.ok !== 'boolean') {
+    throw new TypeError('judge() needs the install outcome, { ok: boolean, reason?: string } (use installOutcome(installResult)); without it a crashed install would be judged SAFE');
+  }
   const base = RULES.flatMap((rule) => rule(ev));
   const findings = [...base, ...exfilPattern(base)]
     .sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
 
-  const verdict = findings.some((f) => f.severity === 'HIGH') ? 'MALICIOUS' : findings.length ? 'SUSPICIOUS' : 'SAFE';
+  let verdict = findings.some((f) => f.severity === 'HIGH') ? 'MALICIOUS' : findings.length ? 'SUSPICIOUS' : 'SAFE';
+  if (!install.ok && verdict === 'SAFE') verdict = 'UNKNOWN';
 
   // Things that make the verdict less trustworthy are said out loud, not left to be discovered.
   const notes = [];
+  if (!install.ok) {
+    notes.push(`The install did not complete cleanly (${install.reason ?? 'no reason given'}); the evidence may be partial, so "nothing found" does not mean safe.`);
+  }
   if (ev.traceScope !== 'scripts') {
     notes.push(`The trace covers more than install scripts (scope: ${ev.traceScope ?? 'unknown'}). A dependency's script can be treated as npm's own activity here, so this verdict can miss it.`);
   }

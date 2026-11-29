@@ -12,9 +12,18 @@
 
 /**
  * @typedef {Object} Verdict
- * @property {'SAFE'|'SUSPICIOUS'|'MALICIOUS'} verdict
+ * @property {'SAFE'|'SUSPICIOUS'|'MALICIOUS'|'UNKNOWN'} verdict
+ *           UNKNOWN: the install did not complete cleanly and nothing was found, so there is no evidence either
+ *           way. Never SAFE. A person (or a retry) has to look. Findings still win over a failed install.
  * @property {Finding[]} findings   highest severity first
- * @property {string[]} notes       things that make the verdict less trustworthy (wide trace scope, unparsed lines, nothing ran)
+ * @property {string[]} notes       things that make the verdict less trustworthy (failed install, wide trace scope, unparsed lines, nothing ran)
+ */
+
+/**
+ * How the install that produced the evidence went. judge() requires it; build it with installOutcome(installResult).
+ * @typedef {Object} InstallOutcome
+ * @property {boolean} ok        installed cleanly AND a trace exists AND it did not time out
+ * @property {string} [reason]   why not, when ok is false
  */
 
 export const VERDICT_SHAPE = {
