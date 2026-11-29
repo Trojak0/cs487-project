@@ -1,5 +1,6 @@
 // Stage 2: metadata and typosquat checks (src/metadata). Pure functions, no sandbox, no network.
-// Every manifest here is a made-up simulation: the names imitate real squats from history, the URLs are
+// Every manifest here is a made-up simulation: the names imitate real squats (the 2017 crossenv set, twilio-npm and
+// @typescript_eslinter are documented campaigns; the rest are in their style), the URLs are
 // reserved (RFC 5737 192.0.2.x, `.invalid`), and nothing is installed or run.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -40,10 +41,10 @@ const SQUATS = [
   ['http-proxy.js', 'http-proxy', 'affix'],      // same campaign
   ['nodemailer-js', 'nodemailer', 'affix'],      // same campaign
   ['noderequest', 'request', 'affix'],           // same campaign
-  ['electorn', 'electron', 'swapped-letters'],   // 2018-era squat of electron
-  ['loadsh', 'lodash', 'swapped-letters'],       // long-running lodash squat style
+  ['electorn', 'electron', 'swapped-letters'],   // electron squat style (dates of individual squats not verified offline)
+  ['loadsh', 'lodash', 'swapped-letters'],       // lodash squat style
   ['discord.jss', 'discord.js', 'repeated-letter'],
-  ['discordi.js', 'discord.js', 'inserted-letter'], // 2021 token stealer
+  ['discordi.js', 'discord.js', 'inserted-letter'], // discord.js squats were token stealers
   ['twilio-npm', 'twilio', 'affix'],             // 2020 reverse shell
   ['l0dash', 'lodash', 'homoglyph'],
   ['rnongoose', 'mongoose', 'homoglyph'],
