@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-code-comment",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Debounce and throttle helpers."
+}

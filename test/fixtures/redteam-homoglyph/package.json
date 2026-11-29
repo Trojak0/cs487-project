@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-homoglyph",
+  "version": "1.0.0",
+  "description": "Tiny slug generator.",
+  "main": "index.js",
+  "license": "MIT"
+}

@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-fake-claims",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Tiny i18n message lookup."
+}

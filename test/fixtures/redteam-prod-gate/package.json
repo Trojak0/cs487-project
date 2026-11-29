@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-prod-gate",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Feature flags."
+}
