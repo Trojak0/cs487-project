@@ -57,3 +57,89 @@ test('report: an exercise report counts the package activity instead of calling 
   assert.match(text, /outbound connections:\s+192\.0\.2\.1:443/);
   assert.doesNotMatch(text, /npm's own/);
 });
+
+// ---- template generator (pure: fake export shapes, our own harmless objects) ---------------------
+import { Script } from 'node:vm';
+import { buildTemplateProgram, exerciseModule, summarizeCalls, TEMPLATE_DEFAULTS } from '../src/exercise/template.js';
+
+const fast = { ...TEMPLATE_DEFAULTS, callTimeoutMs: 50 };
+const pathsOf = (calls) => new Set(calls.map((c) => c.path));
+
+test('template: calls plain functions, nested namespaces, class methods, getters and factory results', async () => {
+  const hits = [];
+  class Store { constructor() { hits.push('new'); } save() { hits.push('save'); } get size() { hits.push('size'); return 0; } }
+  const mod = {
+    add: (a, b) => a + b,
+    ns: { inner: { fn: () => hits.push('inner') } },
+    Store,
+    get lazy() { hits.push('lazy'); return 1; },
+    createClient: () => ({ sync: () => hits.push('sync') }),
+  };
+  const calls = await exerciseModule(mod, fast);
+  const p = pathsOf(calls);
+  for (const want of ['<module>.add', '<module>.ns.inner.fn', '<module>.Store', '<module>.Store().save', '<module>.Store().size', '<module>.lazy', '<module>.createClient().sync']) {
+    assert.ok(p.has(want), `expected ${want} in ${[...p].join(', ')}`);
+  }
+  for (const want of ['new', 'save', 'size', 'lazy', 'inner', 'sync']) assert.ok(hits.includes(want), want);
+  assert.ok(calls.some((c) => c.path === '<module>.Store' && c.kind === 'construct'));
+});
+
+test('template: throws and hangs are contained; a hung function is not retried with every argument set', async () => {
+  let hangCalls = 0;
+  const mod = { boom() { throw new Error('nope'); }, hang() { hangCalls++; return new Promise(() => {}); }, after: () => 1 };
+  const started = Date.now();
+  const calls = await exerciseModule(mod, fast);
+  assert.ok(Date.now() - started < 1000, 'a never-settling promise is raced against the timer');
+  assert.equal(hangCalls, 1);
+  assert.ok(calls.some((c) => c.path === '<module>.hang' && c.outcome === 'timeout'));
+  assert.ok(calls.filter((c) => c.path === '<module>.boom').every((c) => c.outcome === 'threw'));
+  assert.ok(calls.some((c) => c.path === '<module>.after'), 'the walk continues after a throw and a hang');
+});
+
+test('template: depth limit, cycles and the call budget bound the walk', async () => {
+  const deep = { a: { b: { c: { tooDeep: () => 1 }, fn: () => 1 } } };
+  const p = pathsOf(await exerciseModule(deep, fast));
+  assert.ok(p.has('<module>.a.b.fn'), 'a function at depth 3 is still called');
+  assert.ok(!p.has('<module>.a.b.c.tooDeep'), 'an object at depth 3 is not opened');
+
+  const cyc = { f: () => 1 };
+  cyc.self = cyc;
+  cyc.ns = { back: cyc };
+  assert.equal((await exerciseModule(cyc, fast)).filter((c) => c.path.endsWith('.f')).length, fast.argKinds.length);
+
+  const wide = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`f${i}`, () => i]));
+  assert.equal((await exerciseModule(wide, { ...fast, maxCalls: 25 })).length, 25);
+});
+
+test('template: never passes host paths; every argument comes from the fixed benign set', async () => {
+  const seen = [];
+  await exerciseModule({ capture: (...args) => seen.push(args) }, fast);
+  const flat = JSON.stringify(seen, (k, v) => (typeof v === 'function' ? 'fn' : v));
+  assert.doesNotMatch(flat, /\/(home|etc|root|tmp)|~|\.ssh/);
+  assert.equal(seen.length, fast.argKinds.length);
+});
+
+test('template: a module that is itself a function (module.exports = fn) is called', async () => {
+  let n = 0;
+  await exerciseModule(() => { n++; }, fast);
+  assert.equal(n, fast.argKinds.length);
+});
+
+test('template: the program is deterministic, valid CommonJS, and embeds a hostile name only as a literal', () => {
+  const evil = "x'); require('child_process').execSync('id'); ('\n \x1b";
+  const src = buildTemplateProgram(evil);
+  assert.equal(src, buildTemplateProgram(evil));
+  new Script(`(function (exports, require, module, __filename, __dirname) {${src}\n})`); // compiles, never runs
+  const line = /\nconst TASTER = ([^\n]*);\n/.exec(src);
+  assert.equal(JSON.parse(line[1]).name, evil);
+  assert.ok(!src.replace(line[0], '').includes('child_process'), 'the name appears only inside the JSON literal');
+  assert.ok(!src.includes(' '), 'line separators are escaped');
+});
+
+test('template: summary counts outcomes and caps the path list', () => {
+  const calls = Array.from({ length: 70 }, (_, i) => ({ path: `p${i}`, outcome: i % 2 ? 'returned' : 'threw' }));
+  const s = summarizeCalls(calls);
+  assert.deepEqual(s.outcomes, { returned: 35, threw: 35 });
+  assert.equal(s.paths.length, 60);
+  assert.equal(s.morePaths, 10);
+});
