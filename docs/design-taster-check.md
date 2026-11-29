@@ -104,8 +104,8 @@ Claims and the exercise runs overlap in time (claims are host-side reads and mod
 
 | Outcome | Raised by |
 |---|---|
-| **BLOCKED** | rules MALICIOUS on the whole-project install trace; rules MALICIOUS on any exercise run (load or API); Jev BLOCK. Wins over FAILED, as before: malware often breaks the run it rides on. |
-| **FAILED** | install failed, not traced, or no rules verdict; an exercise run of a direct dependency produced no evidence. A broken check is never PASS (and never only REVIEW). |
+| **BLOCKED** | rules MALICIOUS on the whole-project install trace (including trace tampering, `TRACE_MISSING`/`TRACE_TAMPERED`: the install is judged with `judge(ev, { installResult })`); rules MALICIOUS on any exercise run (load or API); Jev BLOCK. Wins over FAILED, as before: malware often breaks the run it rides on. |
+| **FAILED** | install failed, not traced, or no rules verdict; an exercise run of a direct dependency produced no evidence (no trace file, or a trace with no process of the test program in it), or was killed by the sandbox timeout; a package's `package.json` is missing or unreadable after the install (it is still exercised); the claims or Jev stage threw for a package. A broken check is never PASS (and never only REVIEW). |
 | **REVIEW** | rules SUSPICIOUS on the install trace or on a **load** run; a HIGH comparison finding (CLAIM_CONTRADICTED, INJECTION_ATTEMPT, UNDECLARED_CREDENTIAL_ACCESS...); a HIGH metadata finding (typosquat with an install script, a `bin` shadowing `git`); Jev MANUAL_REVIEW. |
 | **PASS** | none of the above. |
 
@@ -126,6 +126,7 @@ The rules verdict Jev wraps per package is `decisiveRules()` (its install script
 | `--deep` | every installed package | same |
 | `--no-llm` (or no API key) | none: static extractor everywhere | load + template |
 | `--fast` | as above | none: stage 4 skipped (the install-only check, plus 2, 3, 7, 8b) |
+| `--env-variants` | as above | adds a second load run with `NODE_ENV=production` per direct dependency (about 0.7-1.5 s each; off by default). It is a load run, so its findings decide like one. Catches red-team #16's production gate. |
 
 LLM calls run with a concurrency of 4 through `callJson()` (no tools, schema-checked, the shared $3 ledger). Each call's cost and latency is recorded; the report prints the sum and the ledger delta (which also counts failed calls). Measured on Mandelbrot: 14 calls, $0.0235, 45 s wall (most of it the 21 sequential exercise runs); `--no-llm` 23 s.
 
