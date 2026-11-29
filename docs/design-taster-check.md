@@ -1,6 +1,6 @@
 # Design: `taster check` (whole-project check before `npm i`)
 
-**Author:** Adam + Claude, 2026-11-28. **Status:** built and merged (PR #12). Written after the fact: Adam approved the approach in conversation before coding, and this note records it so Petr can review the reasoning, not just the diff.
+**Author:** Adam + Claude, 2026-11-28. **Status:** install-time check built and merged (PR #12); stages 2-8b wired in on `next/wire` (2026-11-29, see "The pipeline"). Written after the fact: Adam approved the approach in conversation before coding, and this note records it so Petr can review the reasoning, not just the diff.
 
 ## The goal
 
@@ -77,15 +77,79 @@ For a project source, `InstallResult.package` is the project's own name/version,
 - Writing the live test found a real bug: with no lockfile, `file:` tarballs weren't in place for lockfile generation. Fixed before merging.
 - Real runs on WSL2 and on a fresh Ubuntu 24.04 instance set up from the README: see `demo-files/`.
 
+## The pipeline (stages 2-8b wired in, 2026-11-29)
+
+**Status:** built on local branch `next/wire` overnight while Adam was away; not reviewed yet. Code: `src/pipeline/pipeline.js` (orchestration, `combineOutcome()`), `src/cli/taster.js` (flags, rendering). Every stage is called through its own contract; no stage's output is changed. Real runs: `docs/live-runs/e2e.md`.
+
+```
+ project ─► 1 install whole tree (sandbox, scripts traced) ─► 6 normalize ─► 8a rules: whole-project verdict
+             │                                                   (exactly the install-only check above)
+             ▼ for each installed package (node_modules walked, scoped + nested, identical copies folded)
+           2 metadata (its package.json)                    3 claims (its files; LLM or static, see policy)
+             ▼ for each DIRECT dependency (dependencies, optionalDependencies, devDependencies)
+           4 exercise, in the same sandbox and install dir, traced:
+               load run  require() it (import() as fallback), wait, call nothing
+               api run   template: call every export with boring arguments
+               api run   LLM-written program (reads the README), if a key is set and it passes the filter
+             ▼ for each installed package
+           7 compare: its claims vs ITS OWN install scripts (origin lifecycle:<pkg>:*) + its exercise runs
+           8b Jev: metadata + claims + comparison + install/exercise Evidence + decisive rules verdict
+             ▼
+           combineOutcome() ─► PASS / BLOCKED / REVIEW / FAILED + a reason per stage that objected
+```
+
+Claims and the exercise runs overlap in time (claims are host-side reads and model calls; exercise runs are sandbox runs). Exercise runs are sequential: they share one scratch directory and `exercisePackage()` numbers its runs by looking at it.
+
+### How the stages combine (the outcome rule)
+
+| Outcome | Raised by |
+|---|---|
+| **BLOCKED** | rules MALICIOUS on the whole-project install trace; rules MALICIOUS on any exercise run (load or API); Jev BLOCK. Wins over FAILED, as before: malware often breaks the run it rides on. |
+| **FAILED** | install failed, not traced, or no rules verdict; an exercise run of a direct dependency produced no evidence. A broken check is never PASS (and never only REVIEW). |
+| **REVIEW** | rules SUSPICIOUS on the install trace or on a **load** run; a HIGH comparison finding (CLAIM_CONTRADICTED, INJECTION_ATTEMPT, UNDECLARED_CREDENTIAL_ACCESS...); a HIGH metadata finding (typosquat with an install script, a `bin` shadowing `git`); Jev MANUAL_REVIEW. |
+| **PASS** | none of the above. |
+
+Why it is shaped like this:
+1. **The explainable rules are the floor.** Nothing later can lower a rules MALICIOUS or SUSPICIOUS. Compare, metadata and Jev only add reasons. This is the same rule Jev's own floor follows (`src/jev/thresholds.js`).
+2. **A load run is judged like an install script.** Every project that depends on the package runs its top-level code on `require()`. That is the 13-of-30 class the install stage misses.
+3. **An API run decides only when MALICIOUS.** The template calls every export with made-up arguments, and many APIs legitimately open servers, connect somewhere or start a helper binary when called. Measured: the template calls `esbuild.serve()`, which listens on `0.0.0.0:8000`, so a SUSPICIOUS-decides rule made the benign Mandelbrot project REVIEW. Credential access, persistence and exfiltration (HIGH) are never an API's job, so they still BLOCK (`api-time-pkg`'s pattern). The MEDIUM/LOW findings are still printed, fed to compare (UNDECLARED_*) and to Jev's features. `decisiveRules()` is the one function that says this. **Limit:** an attacker whose API only phones home (MEDIUM, no credentials) is reported but not REVIEWed by this rule alone.
+4. **MEDIUM/LOW compare and metadata findings do not change the outcome by themselves.** UNDECLARED_NETWORK fires on many honest packages whose claims are vague, and NO_REPOSITORY on most small packages. They reach the outcome only through Jev, or not at all.
+5. **Jev's placeholder guard defers to the rules when it is unsure** (changed tonight; `docs/design-jev.md`). A confident disagreement still goes to review. Without this, 13 of 18 benign Mandelbrot packages were MANUAL_REVIEW.
+
+The rules verdict Jev wraps per package is `decisiveRules()` (its install scripts + its load run + any MALICIOUS API run), so "Jev agrees with the rules" means the same floor the outcome uses. Jev reads one exercise trace: the worst run's (ties: the template API run, which sees the most).
+
+### Claims policy (cost and latency)
+
+| Mode | LLM claims for | Exercise programs |
+|---|---|---|
+| default | direct dependencies, and every package whose install script ran | load + template + LLM |
+| `--deep` | every installed package | same |
+| `--no-llm` (or no API key) | none: static extractor everywhere | load + template |
+| `--fast` | as above | none: stage 4 skipped (the install-only check, plus 2, 3, 7, 8b) |
+
+LLM calls run with a concurrency of 4 through `callJson()` (no tools, schema-checked, the shared $3 ledger). Each call's cost and latency is recorded; the report prints the sum and the ledger delta (which also counts failed calls). Measured on Mandelbrot: 14 calls, $0.0235, 45 s wall (most of it the 21 sequential exercise runs); `--no-llm` 23 s.
+
+### Attribution details found while wiring
+- **Scripts are matched by folder name AND manifest name.** npm labels a script with `npm_package_name` (the manifest name); a dependency installed under an alias (`"dep": "file:x.tgz"`, `npm:other@1`) lives in a folder with another name. Matching the folder alone made an aliased package's own postinstall invisible to its per-package stages (the whole-project verdict still saw it). Found by a live test; fixed and tested.
+- **`lifecycle:unknown`** belongs to no package. It stays in the whole-project rules verdict and is printed under "Install-script findings not tied to an installed package", as are the project's own install scripts.
+- **Same name, several versions**: npm does not report the version of a running script, so its findings are attributed to every installed copy with that name (a note says so).
+
+### Output
+Human: a per-package table (INSTALL = rules on its own scripts, EXERCISE = load/api, META, CLAIMS/CMP, JEV decision + p), details only for packages with findings, a "Why" list naming the stage behind each reason, stage timings, LLM cost, and the RESULT line. All package text goes through `printable()`.
+`--json`: every old field keeps its name and meaning (`packages` is still a count, `verdict` the whole-project rules verdict), plus `reasons`, `packageReports` (metadata, claims, exercise runs with programs and trace paths, per-package rules, comparison, Jev), `timings`, `llm`, `notes`. The full report is also written to `<scratch>/report.json`.
+
+### Tested
+`test/pipeline.test.js`: the outcome combination (pure; mutation-checked: making load-run SUSPICIOUS non-decisive fails a test), `decisiveRules`, attribution helpers, the claims policy, the node_modules walk, the concurrency pool, escaping in the rendering, and live no-LLM runs: hostile dependency BLOCKED (by stage install), require-time dependency install-SAFE but BLOCKED (by stage exercise; `--fast` honestly PASSes it), `benign-lib-pkg` PASS, aliased `hello-pkg` PASS with its postinstall attributed. `npm test` never calls the live API (`check.test.js` now passes `--no-llm`).
+
 ## The demo project: `examples/mandelbrot`
 
 A real terminal Mandelbrot renderer. Its dependencies were picked to look like a normal tree: `commander`, `chalk`, `complex.js`, `cli-progress`, `pngjs`, `sharp`, and `esbuild` as a dev dependency. **`esbuild` has a real, harmless `postinstall`**, the first benign install script any of our tests run. TASTER traces it (3 processes, about 48 file events) and judges it SAFE, so that's one data point against false positives. (`sharp` 0.35 no longer has an install script; we expected it to.)
 
-`npm run demo:check-hostile` copies the project, adds `test/fixtures/dep-hostile-top` (a clean-looking package bundling a hostile dependency) and gets BLOCKED, with every finding blamed on `taster-evil-dep`.
+`npm run demo:check-hostile` copies the project, adds `test/fixtures/dep-hostile-top` (a clean-looking package bundling a hostile dependency) and gets BLOCKED, with every finding blamed on `taster-evil-dep`. `demo:check-require` adds `require-time-pkg` instead (install-time SAFE, BLOCKED by the exercise load run), and `demo:check-injection` adds `injection-readme-pkg` (REVIEW: the load run's network attempt, CLAIM_CONTRADICTED against its "works offline" README, INJECTION_ATTEMPT).
 
 ## Limits and open questions for Petr
 
-- **Install time only.** Packages that attack when `require()`d (13 of the 30 drawn samples) need stage 4. `taster check` prints this limit on every run.
+- **Install time only** (PR #12): fixed by the pipeline. Stage 4 now loads and calls every direct dependency. Transitive dependencies are only checked at install time (their require-time code runs inside a direct dependency's load run, attributed to that dependency).
 - **Private registries:** host downloads use a scratch `HOME`, so the user's `~/.npmrc` (custom registry, auth) is ignored on purpose. Supporting them means passing registry config without passing tokens into the sandbox. Not designed yet.
 - **Timeout:** 120 s sandbox timeout, untested on big trees. Probably needs a `--timeout` flag.
 - **Should `judge()` itself refuse SAFE when the install failed?** Today `taster check` enforces it, but `demo.js` and (later) the eval runner call `judge()` directly. Petr's call, since `Verdict` is his contract. Option: add an `installError` input to `judge()` and a FAILED/UNKNOWN verdict.
