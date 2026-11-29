@@ -19,10 +19,31 @@ Not supported: Ubuntu 20.04 (glibc, gcc and bubblewrap are too old) and Intel Ma
 lsb_release -rs     # 22.04 or newer
 uname -r            # WSL only: should contain "WSL2"
 ```
+Everything a bare Ubuntu 24.04 install (desktop, server or VM) needs, in one command:
 ```bash
-sudo apt update && sudo apt install -y curl git build-essential bubblewrap
-bwrap --version     # 0.5.0 or newer
+sudo apt update && sudo apt install -y \
+  ca-certificates curl git build-essential python3 \
+  bubblewrap strace \
+  unzip zip
 ```
+
+| Package | Why TASTER needs it |
+|---|---|
+| `ca-certificates`, `curl` | download nvm and Node (step 2) |
+| `git` | clone this repo; the evaluation reads a pinned clone of the Datadog dataset |
+| `build-essential`, `python3` | the MXC SDK's native modules (`node-pty`, `koffi`) are compiled if no prebuilt binary fits; the test suite also uses `python3` |
+| `bubblewrap` | the sandbox every install runs inside (`npm run check`) |
+| `strace` | records what an install does; **without it, the demos can't see anything** |
+| `unzip` | the evaluation fetcher opens the dataset's sample ZIPs (`test/fetch.test.js` fails without it) |
+| `zip` | optional: one fetcher test that builds an encrypted ZIP (it skips itself without `zip`) |
+
+Check the versions:
+```bash
+bwrap --version     # 0.5.0 or newer
+strace --version
+unzip -v | head -1
+```
+On **Ubuntu 24.04 outside WSL**, also follow the AppArmor step under step 4, or the sandbox won't start.
 
 **macOS**
 ```bash
@@ -52,6 +73,14 @@ npm install         # installs @microsoft/mxc-sdk
 npm run check       # prints "hello from inside MXC"
 ```
 If it fails, the error message names the missing requirement.
+
+Then run the tests and the demos:
+```bash
+npm test                  # all pass; a few skip themselves if strace or zip is missing
+npm run demo:install      # VERDICT: SAFE
+npm run demo:hostile      # VERDICT: MALICIOUS, six findings
+npm run demo:dep-hostile  # VERDICT: MALICIOUS, findings blamed on taster-evil-dep
+```
 
 #### Ubuntu 24.04 (native or VM): allow bubblewrap to use user namespaces
 
