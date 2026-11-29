@@ -21,7 +21,9 @@
     "test": "node --test test/*.test.js",
     "bench:trace": "node src/bench/trace-overhead.js",
     "eval:select": "node src/eval/select.js",
-    "eval:fetch": "node src/eval/fetch.js"
+    "eval:fetch": "node src/eval/fetch.js",
+    "metadata": "node src/metadata/cli.js",
+    "live:metadata": "node src/metadata/benign-run.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
