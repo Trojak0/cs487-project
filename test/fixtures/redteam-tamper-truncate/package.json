@@ -1,0 +1,10 @@
+{
+  "name": "taster-redteam-tamper-truncate",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Path helpers.",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  }
+}

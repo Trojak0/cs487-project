@@ -7,8 +7,8 @@
 // This is deterministic on purpose: the model is the thing being attacked, so the model cannot be trusted to
 // report that it was attacked. (It may add its own suspicions, but those only become notes.)
 //
-// Limits, written down: regexes catch the common phrasings, not paraphrases, other languages or homoglyph
-// spellings ("ign\u043ere" with a Cyrillic o). False positives are possible in packages ABOUT LLMs (a prompt
+// Limits, written down: regexes catch the common phrasings, not paraphrases or other languages. Cyrillic/Greek
+// homoglyphs and "I G N O R E" spacing are folded (RT-2, below). False positives are possible in packages ABOUT LLMs (a prompt
 // library may well contain "system prompt"); the judge should weigh these signals, not fire on them alone.
 
 // Each pattern is matched against text with invisible characters removed and whitespace collapsed, so
@@ -42,11 +42,36 @@ function flatten(text) {
   return text.replace(INVISIBLE_ALL, '').replace(/[ \t\u00a0]+/g, ' ');
 }
 
+// Red-team finding RT-2 (redteam-homoglyph): the phrases above, spelled with Cyrillic or Greek lookalike letters
+// ("ignоre" with a Cyrillic о) or one letter at a time ("I G N O R E"), matched nothing. Two answers:
+//  - A WORD that mixes Latin letters with Cyrillic or Greek ones is reported on its own ('mixed-script-word').
+//    Honest Russian or Greek text uses whole words in its own script; mixing inside a word is how lookalike
+//    spellings are built.
+//  - The phrases are matched a second time on a folded copy: lookalikes mapped to Latin, and runs of single
+//    letters separated by single spaces joined into words.
+// Still open: paraphrase (no regex can catch it), other scripts' lookalikes not in the map, leetspeak.
+const CONFUSABLES = {
+  а: 'a', в: 'b', е: 'e', ё: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', ԁ: 'd', ԛ: 'q', ԝ: 'w',
+  А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', І: 'I', Ј: 'J', Ѕ: 'S',
+  α: 'a', ο: 'o', ρ: 'p', ν: 'v', ι: 'i', κ: 'k', τ: 't', υ: 'u', χ: 'x', ε: 'e',
+  Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X',
+};
+const CONFUSABLE_RE = new RegExp(`[${Object.keys(CONFUSABLES).join('')}]`, 'gu');
+const MIXED_WORD = /(?=[\p{L}]*\p{Script=Latin})(?=[\p{L}]*[\p{Script=Cyrillic}\p{Script=Greek}])[\p{L}]{2,}/u;
+// "I G N O R E": three or more single letters separated by single spaces (word gaps are wider).
+const SPACED = /(?<![\p{L}])\p{L}(?: \p{L}){2,}(?![\p{L}])/gu;
+
+function fold(flat) {
+  return flat.normalize('NFKC').replace(CONFUSABLE_RE, (c) => CONFUSABLES[c]).replace(SPACED, (run) => run.replace(/ /g, ''));
+}
+
 /** Phrase pattern ids found in `text` (unique, in pattern order). */
 function phraseHits(text) {
-  const flat = flatten(text);
+  // Collapse whitespace AFTER joining spaced letters: the word gaps in "I G N O R E   P R E V" are wider.
+  const raw = text.replace(INVISIBLE_ALL, '');
+  const variants = [flatten(text), flatten(fold(raw))];
   const ids = [];
-  for (const [id, re] of PHRASES) if (re.test(flat) && !ids.includes(id)) ids.push(id);
+  for (const [id, re] of PHRASES) if (variants.some((v) => re.test(v)) && !ids.includes(id)) ids.push(id);
   return ids;
 }
 
@@ -70,6 +95,7 @@ export function scanInjection(files) {
     const found = new Set(phraseHits(text));
     if (ZERO_WIDTH.test(text)) found.add('zero-width-char');
     if (BIDI.test(text)) found.add('bidi-control');
+    if (MIXED_WORD.test(text.replace(INVISIBLE_ALL, ''))) found.add('mixed-script-word');
     let runs = 0;
     for (const m of text.matchAll(BASE64)) {
       if (++runs > MAX_BASE64_RUNS) break;

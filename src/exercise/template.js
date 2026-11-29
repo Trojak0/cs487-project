@@ -32,13 +32,14 @@ export const TEMPLATE_DEFAULTS = Object.freeze({
   callTimeoutMs: 500,   // a returned promise that has not settled by then is abandoned (raced against a timer)
   settleMs: 1500,       // wait after the last call for setTimeout/setImmediate/promise-based behavior
   deadlineMs: 20_000,   // hard stop inside the program; the sandbox timeout is the outer stop
+  maxTimerMs: 1000,     // every timer the package sets fires after at most this long (RT-4); below settleMs on purpose
   argKinds: ['none', 'string', 'numbers', 'object', 'callback', 'stringObject', 'array'],
 });
 
 /**
  * Install the run guards. Returns the real exit so the harness can still end the program.
  * Self-contained (serialized into the program).
- * @param {{ deadlineMs: number, unrefDeadline?: boolean }} cfg
+ * @param {{ deadlineMs: number, unrefDeadline?: boolean, maxTimerMs?: number }} cfg
  * @param {(summaryExtra: object) => void} report   prints the summary; called by the deadline
  */
 export function installGuards(cfg, report) {
@@ -54,7 +55,34 @@ export function installGuards(cfg, report) {
   const deadline = setTimeout(() => { report({ deadlineHit: true }); realExit(0); }, cfg.deadlineMs);
   // A model-written program ends when its work is done; the deadline must not keep it alive until then.
   if (cfg.unrefDeadline) deadline.unref();
-  return { realExit, events, cancelDeadline: () => clearTimeout(deadline) };
+  // Fast-forward time (red-team finding RT-4). Malware delays its payload past the observation window
+  // (`setTimeout(steal, 5000)` against a 1.5 s settle; real samples wait minutes). Every timer delay is capped
+  // at maxTimerMs, on the global functions and on the timers / timers/promises modules (a package can reach
+  // either). Our own waits use the real functions, returned as realSetTimeout. Benign code only sees its
+  // timers fire early. A package that compares Date.now() before and after can still notice: that is open.
+  const realSetTimeout = setTimeout;
+  if (cfg.maxTimerMs > 0) {
+    const cap = (ms) => { const n = Number(ms); return n > cfg.maxTimerMs ? cfg.maxTimerMs : ms; };
+    let timers = null, timersPromises = null;
+    try { timers = require('node:timers'); timersPromises = require('node:timers/promises'); } catch { /* no require: globals only */ }
+    for (const holder of [globalThis, timers]) {
+      if (!holder) continue;
+      for (const name of ['setTimeout', 'setInterval']) {
+        const orig = holder[name];
+        if (typeof orig !== 'function') continue;
+        const capped = function (fn, ms, ...rest) { return orig.call(this, fn, cap(ms), ...rest); };
+        try { holder[name] = capped; } catch { /* frozen: leave it */ }
+      }
+    }
+    if (timersPromises) {
+      for (const name of ['setTimeout', 'setInterval']) {
+        const orig = timersPromises[name];
+        if (typeof orig !== 'function') continue;
+        try { timersPromises[name] = function (ms, ...rest) { return orig.call(this, cap(ms), ...rest); }; } catch { /* frozen */ }
+      }
+    }
+  }
+  return { realExit, events, realSetTimeout, cancelDeadline: () => clearTimeout(deadline) };
 }
 
 /**
@@ -248,7 +276,7 @@ const guards = installGuards(TASTER, report);
 (async () => {
   loaded = await loadPackage(TASTER.name, require, (s) => import(s));
   if (loaded.how !== 'failed') calls = await exerciseModule(loaded.mod, TASTER);
-  await new Promise((r) => setTimeout(r, TASTER.settleMs));
+  await new Promise((r) => guards.realSetTimeout(r, TASTER.settleMs)); // real timer: ours, not capped
   report({});
   guards.cancelDeadline();
   guards.realExit(0);

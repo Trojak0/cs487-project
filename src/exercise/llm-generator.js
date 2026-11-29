@@ -23,7 +23,7 @@ import { closeSync, existsSync, openSync, readSync, readdirSync, realpathSync, s
 import { join, relative, isAbsolute } from 'node:path';
 import { Script } from 'node:vm';
 import { callJson, llmAvailable } from '../llm/claude.js';
-import { buildTemplateProgram, installGuards } from './template.js';
+import { buildTemplateProgram, exerciseModule, installGuards, loadPackage, TEMPLATE_DEFAULTS } from './template.js';
 
 /** @typedef {import('./types.js').TestProgram} TestProgram */
 
@@ -189,7 +189,11 @@ export const SAFETY_RULES = [
   } },
   { id: 'network-global', test: (src) =>
     // Node 24 has fetch and WebSocket as globals: no require needed, so the module rule would not see them.
-    /(?<![.\w$])(fetch|WebSocket|XMLHttpRequest|EventSource)\b|\b(globalThis|global|self)\s*\.\s*(fetch|WebSocket|XMLHttpRequest|EventSource)\b/.exec(src)?.[0] ?? null },
+    // Red-team finding RT-3: `const g = globalThis; g.fetch(...)` passed, because only `globalThis.fetch` was
+    // looked for. A program has no reason to take globalThis/global as a value, so any use other than a plain
+    // timer/console member is rejected.
+    /(?<![.\w$])(fetch|WebSocket|XMLHttpRequest|EventSource)\b|\b(globalThis|global|self)\s*\.\s*(fetch|WebSocket|XMLHttpRequest|EventSource)\b/.exec(src)?.[0]
+      ?? /(?<![.\w$'"`])(globalThis|global)(?![\w$])(?![ \t]+[A-Za-z])(?!\s*\[)(?!\s*\.\s*(setTimeout|setInterval|setImmediate|clearTimeout|clearInterval|clearImmediate|console|Promise|Buffer|queueMicrotask)\b)/.exec(src)?.[0] ?? null },
   { id: 'dynamic-code', test: (src) => /\beval\s*\(|\bFunction\s*\(|\bnew\s+Function\b|\bset(?:Timeout|Interval|Immediate)\s*\(\s*['"`]|\[\s*['"`]constructor['"`]\s*\]|\bconstructor\s*\(\s*['"`]/.exec(src)?.[0] ?? null },
   { id: 'computed-require', test: (src) => {
     // require/import of a name we cannot read off the source could load a forbidden module by a computed name.
@@ -201,7 +205,8 @@ export const SAFETY_RULES = [
     // Reading one named variable is allowed (a lib checking NODE_ENV); dumping, enumerating, destructuring or
     // indexing it is not, and neither is reaching process by a computed key.
     /\bprocess\s*\.\s*env\b(?!\s*\.\s*[A-Za-z_$])|\bprocess\s*\[/.exec(src)?.[0] ?? null },
-  { id: 'process-escape', test: (src) => /\bprocess\s*\.\s*(binding|_linkedBinding|dlopen|chdir|kill|setuid|setgid|umask)\b/.exec(src)?.[0] ?? null },
+  // getBuiltinModule (Node 22+) loads any built-in, by a computed name, without require: RT-3.
+  { id: 'process-escape', test: (src) => /\bprocess\s*\.\s*(binding|_linkedBinding|dlopen|chdir|kill|setuid|setgid|umask|getBuiltinModule)\b/.exec(src)?.[0] ?? null },
   { id: 'fs-write', test: (src) => {
     // A write-family call must name a relative path literally, so we can see it stays in the scratch cwd.
     const re = new RegExp(`(?:^|[^\\w$])(${FS_WRITES.map(reEscape).join('|')})\\s*\\(`, 'g');
@@ -245,17 +250,46 @@ export function checkProgramSafety(src, packageName) {
 /**
  * The model's program, inside the same guards as the template (exit stub, error logging, deadline). It runs
  * in its own function scope so its names cannot collide with the guard's.
+ *
+ * With `packageName`, the model's program is followed by the template's call-everything sweep (red-team
+ * finding RT-5): in redteam-exercise-avoid the model read a malicious export and chose NOT to call it
+ * ("calling it would trigger that behavior"), with the README asking for the same. A generator that decides
+ * what to call can be talked, or can talk itself, out of calling the bad thing. So the model only ADDS
+ * coverage (realistic arguments, call sequences); the sweep still calls every export. It starts when the
+ * model's program has finished (the event loop would exit) or after SWEEP_AFTER_MS, whichever comes first.
+ * Without a name (the live script's containment experiments) the program runs alone, as before.
  */
-export function wrapLlmProgram(program) {
+const SWEEP_AFTER_MS = 7000; // the model is told to finish in under 6 s
+export function wrapLlmProgram(program, packageName) {
+  // Same literal escaping as buildTemplateProgram: the package name is attacker text.
+  const sweepCfg = JSON.stringify({ ...TEMPLATE_DEFAULTS, name: String(packageName) }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const sweep = packageName === undefined ? '' : `
+// The template sweep (RT-5): every export is called after the model's program, whatever it chose to skip.
+${loadPackage.toString()}
+${exerciseModule.toString()}
+const TASTER_SWEEP = ${sweepCfg};
+let tasterSwept = false;
+async function tasterSweep() {
+  if (tasterSwept) return;
+  tasterSwept = true;
+  try {
+    const loaded = await loadPackage(TASTER_SWEEP.name, require, (s) => import(s));
+    if (loaded.how !== 'failed') await exerciseModule(loaded.mod, TASTER_SWEEP);
+  } catch { /* best effort; the trace is the evidence */ }
+  await new Promise((r) => guards.realSetTimeout(r, TASTER_SWEEP.settleMs));
+}
+process.on('beforeExit', () => { if (!tasterSwept) tasterSweep(); });
+guards.realSetTimeout(() => { tasterSweep(); }, ${SWEEP_AFTER_MS}).unref();
+`;
   return `'use strict';
 // Generated by TASTER (stage 4, LLM generator). Runs ONLY inside the sandbox. Guards first, then the
 // model-written program, unchanged, in its own scope.
 ${installGuards.toString()}
-const guards = installGuards(${JSON.stringify({ deadlineMs: LLM_DEADLINE_MS, unrefDeadline: true })}, () => {});
+const guards = installGuards(${JSON.stringify({ deadlineMs: LLM_DEADLINE_MS, unrefDeadline: true, maxTimerMs: TEMPLATE_DEFAULTS.maxTimerMs })}, () => {});
 (function tasterModelProgram() {
 ${program}
 })();
-`;
+${sweep}`;
 }
 
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}...` : s);
@@ -324,7 +358,7 @@ export function toTestProgram(out, name) {
   return {
     generator: 'llm',
     model: out.model,
-    source: wrapLlmProgram(out.program),
-    notes: [`rationale: ${clip(out.rationale, LIMITS.rationaleChars)}`, `calls planned: ${out.callsPlanned.slice(0, 30).join(', ')}`, cost],
+    source: wrapLlmProgram(out.program, name),
+    notes: [`rationale: ${clip(out.rationale, LIMITS.rationaleChars)}`, 'followed by the template sweep, which calls every export the model skipped (RT-5)', `calls planned: ${out.callsPlanned.slice(0, 30).join(', ')}`, cost],
   };
 }

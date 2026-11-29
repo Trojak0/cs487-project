@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-truncation",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Lookup table of HTTP status texts."
+}

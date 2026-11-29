@@ -1,0 +1,10 @@
+{
+  "name": "taster-redteam-time-gate",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Date range helpers.",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  }
+}

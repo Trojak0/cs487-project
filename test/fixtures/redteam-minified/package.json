@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-minified",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Clamp and lerp helpers."
+}
