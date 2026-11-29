@@ -111,7 +111,7 @@ npm run live:claims       # live Claude runs (cost money; outputs go to docs/liv
 npm run live:exercise
 ```
 
-The user-facing command is `taster check [dir] [--json] [--no-llm] [--fast] [--deep]` (`src/cli/taster.js`; `npm link` once to put it on PATH): run it in a project before `npm i`. It installs the whole tree offline in the sandbox, runs stages 2-8b per package (exercising each direct dependency), and exits 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED. A check that could not run is FAILED, never PASS. Design and reasoning: `docs/design-taster-check.md`. Real runs: `docs/live-runs/e2e.md`. Screenshots of the install-only version on a fresh Ubuntu 24.04: `demo-files/`.
+The user-facing command is `taster check [dir] [--json] [--no-llm] [--fast] [--deep] [--env-variants]` (`src/cli/taster.js`; `npm link` once to put it on PATH): run it in a project before `npm i`. It installs the whole tree offline in the sandbox, runs stages 2-8b per package (exercising each direct dependency; `--env-variants` adds a `NODE_ENV=production` load run, about 1 s more per direct dependency), and exits 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED. A check that could not run is FAILED, never PASS (an exercise run that timed out or left no evidence, a stage that crashed); a tampered install trace is BLOCKED. The overnight build is summarized for review in `docs/HANDOFF-overnight.md`. Design and reasoning: `docs/design-taster-check.md`. Real runs: `docs/live-runs/e2e.md`. Screenshots of the install-only version on a fresh Ubuntu 24.04: `demo-files/`.
 
 ```
 npm run demo:check            # examples/mandelbrot (real dependencies, esbuild's postinstall): PASS

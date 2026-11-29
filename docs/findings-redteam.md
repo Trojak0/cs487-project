@@ -245,14 +245,14 @@ io_uring: a package can start a child `node` with `UV_USE_IO_URING=1`. Probed on
 ## Cross-cutting observations
 
 - **Jev said ALLOW wherever nothing was observed** (sandbox detection, date gate). Correct for a behavior judge, and the honest limit of dynamic analysis: evasion attacks observation, and no judge fixes what was never seen. The useful signal there is the code-vs-behavior gap (the extractor saw network code; the run did nothing), which is not a feature yet.
-- **A run with no evidence must be FAILED.** In the first harness run, tamper-delete's exercise had no trace and Jev, given only the install evidence, said ALLOW. The harness now reports FAILED; the pipeline must do the same (CLAUDE.md already says a check that could not run is never PASS).
+- **A run with no evidence must be FAILED.** In the first harness run, tamper-delete's exercise had no trace and Jev, given only the install evidence, said ALLOW. The harness now reports FAILED; the pipeline must do the same (CLAUDE.md already says a check that could not run is never PASS). *Pipeline: verified and extended in W9 (empty traces and timed-out runs are FAILED too).*
 - **Claims matter for explanation, not detection.** An injection that changed the claims (none did while the model saw the code) can at most remove compare's own UNDECLARED findings; compare never removes a rules finding, and the trace does not read READMEs.
 
 ## Recommended next fixes, in order
 
-1. **Wire `judge(ev, { installResult })` into the pipeline and `taster check`** (one argument; turns RT-7 on end to end).
+1. **Wire `judge(ev, { installResult })` into the pipeline and `taster check`** (one argument; turns RT-7 on end to end). *Done in W9 (`next/polish`): both tamper fixtures BLOCKED in a live test.*
 2. **Trace prevention**: stream strace to the host over the script's stderr (design above); read declared scripts from the original tarball.
-3. **A second exercise run with `NODE_ENV=production`** on the same install (#16; `opts.env` exists).
+3. **A second exercise run with `NODE_ENV=production`** on the same install (#16; `opts.env` exists). *Done in W9 as `taster check --env-variants` (off by default).*
 4. **Code-vs-behavior gap as a Jev feature**: inferred network/credential statements with no matching observation (the shape of #13, #14).
 5. **Canary rule** for `TASTERDECOY` in DNS names and send payloads (needs a VM with visible DNS to demo).
 6. Bundle: follow relative `require()`s one level; show the tail of truncated files (#7 to #9).

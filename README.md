@@ -137,6 +137,7 @@ taster check && npm ci       # install only if the check passes
 | `--no-llm` | no model calls: static claims and template programs only (also the default without `ANTHROPIC_API_KEY`) |
 | `--fast` | skip the exercise runs: install-time check only |
 | `--deep` | Claude-extracted claims for every installed package |
+| `--env-variants` | also load each direct dependency with `NODE_ENV=production` (catches payloads that wait for production; one more sandboxed run, about 1 s, per direct dependency) |
 
 Try it on the demo project in [`examples/mandelbrot`](examples/mandelbrot/README.md):
 ```bash
