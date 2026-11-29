@@ -135,9 +135,11 @@ export function checkMetadata(manifest, opts = {}) {
   const scriptText = (ev) => (typeof scripts[ev] === 'string' ? scripts[ev] : null);
 
   // --- install scripts ---
-  const installScripts = INSTALL_EVENTS.filter((ev) => scriptText(ev) !== null);
-  const implicitGyp = opts.hasBindingGyp === true && !installScripts.includes('install') && !installScripts.includes('preinstall');
-  if (implicitGyp) installScripts.push('install');
+  // npm's rule: with a binding.gyp and neither install nor preinstall declared, it runs `node-gyp rebuild` as
+  // the install script. That is real code running at install, so it counts.
+  const declared = INSTALL_EVENTS.filter((ev) => scriptText(ev) !== null);
+  const implicitGyp = opts.hasBindingGyp === true && !declared.includes('install') && !declared.includes('preinstall');
+  const installScripts = INSTALL_EVENTS.filter((ev) => declared.includes(ev) || (implicitGyp && ev === 'install'));
   const hasInstallScript = installScripts.length > 0;
   for (const ev of INSTALL_EVENTS.filter((e) => installScripts.includes(e))) {
     const text = scriptText(ev) ?? 'node-gyp rebuild';

@@ -2,12 +2,18 @@
 // Every manifest here is a made-up simulation: the names imitate real squats from history, the URLs are
 // reserved (RFC 5737 192.0.2.x, `.invalid`), and nothing is installed or run.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { editDistance, findTyposquat, maxDistanceFor, visualSkeleton } from '../src/metadata/typosquat.js';
 import { checkMetadata, printable } from '../src/metadata/metadata.js';
 import { METADATA_SHAPE } from '../src/metadata/types.js';
 import { POPULAR } from '../src/metadata/popular.js';
 
+const CLI = fileURLToPath(new URL('../src/metadata/cli.js', import.meta.url));
 const rules = (report) => report.findings.map((f) => f.rule);
 const finding = (report, rule) => report.findings.find((f) => f.rule === rule);
 
@@ -320,4 +326,29 @@ test('every string in the report is printable ASCII, whatever the manifest conta
   walk(r, 'report');
   assert.ok(r.findings.length >= 5, 'the nasty manifest still produces its findings');
   assert.ok(rules(r).includes('BIN_SHADOWS_SYSTEM_COMMAND'));
+});
+
+// --- the CLI helper ---
+
+test('cli: prints a report for a directory, JSON with --json, only printable ASCII, exit 2 when unreadable', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'taster-meta-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'lodаsh', version: '1.0.0', scripts: { postinstall: 'node x.js\x1b[2J' } }));
+    writeFileSync(join(dir, 'binding.gyp'), '{}');
+    const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const text = run(dir);
+    assert.equal(text.status, 0);
+    assert.match(text.stdout, /\[HIGH\] TYPOSQUAT/);
+    assert.match(text.stdout, /^[\x20-\x7e\n]*$/, 'terminal output must be printable ASCII');
+    const json = run(join(dir, 'package.json'), '--json');
+    assert.equal(json.status, 0);
+    assert.match(json.stdout, /^[\x20-\x7e\n]*$/);
+    const report = JSON.parse(json.stdout);
+    assert.equal(report.signals.typosquatOf, 'lodash');
+    assert.deepEqual(report.signals.installScripts, ['install', 'postinstall'], 'binding.gyp next to the manifest: npm runs node-gyp rebuild');
+    assert.equal(run(join(dir, 'missing.json')).status, 2);
+    assert.equal(run().status, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
