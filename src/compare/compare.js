@@ -298,9 +298,18 @@ function explains(st, b) {
   return named === 'anchored' || b.risk === 'low';
 }
 
-function contradicts(st, b) {
+/** The package an install-script origin names ('lifecycle:<pkg>:<event>'), or null ('lifecycle:unknown', exercise). */
+const scriptPackage = (origin) => /^lifecycle:(.+):[^:]+$/.exec(origin)?.[1] ?? null;
+
+function contradicts(st, b, pkgName) {
   if (st.polarity !== 'does-not' || st.category !== b.category || !st.runs.has(b.ref.run)) return false;
   if (st.hintsDiscarded) return false; // "does not read <garbage>" says nothing testable
+  // A claim is the package's story about ITSELF. "No install scripts of its own" stays true when a dependency's
+  // postinstall misbehaves, so a dependency cannot make the top package a liar. Its behavior is still
+  // unexplained (the package never warned you), so UNDECLARED_* findings still fire. 'lifecycle:unknown' is
+  // not exempt: we cannot tell whose it was, and a missing label must not hide a contradiction.
+  const owner = scriptPackage(b.ref.origin);
+  if (owner && pkgName && owner !== safeText(pkgName)) return false;
   // "Does not use the network" is broken by ANY notable network behavior, a resolver connection included.
   return st.hinted ? Boolean(hintsName(st, b, { forExplain: false })) : true;
 }
@@ -312,8 +321,8 @@ const summaries = (bs) => list(unique(bs.map((b) => b.ref.summary)));
 function dependencyOrigins(behaviors, pkgName) {
   const deps = new Set();
   for (const b of behaviors) {
-    const m = /^lifecycle:(.+):[^:]+$/.exec(b.ref.origin);
-    if (m && m[1] !== pkgName) deps.add(m[1]);
+    const owner = scriptPackage(b.ref.origin);
+    if (owner && owner !== safeText(pkgName)) deps.add(owner);
   }
   return [...deps];
 }
@@ -405,7 +414,7 @@ export function compareClaims(claims, evidenceList, opts = {}) {
   const toRef = (b) => b.ref;
   const deps = dependencyOrigins(behaviors, claims?.package?.name ?? opts.package?.name);
   if (deps.length) {
-    notes.push(`Behavior from dependency install scripts (${list(deps.map((d) => safeText(d, 60)))}) is included: installing this package runs them, so they are part of what it does to you, but its claims may only describe its own code.`);
+    notes.push(`Behavior from dependency install scripts (${list(deps.map((d) => safeText(d, 60)))}) is included: installing this package runs them, so they are part of what it does to you. Its claims describe its own code, so dependency behavior can be unexplained but never contradicts them.`);
   }
 
   if (!claims || typeof claims !== 'object') {
@@ -444,7 +453,7 @@ export function compareClaims(claims, evidenceList, opts = {}) {
       unexplained.push(b);
     }
     for (const s of statements) {
-      if (!contradicts(s, b)) continue;
+      if (!contradicts(s, b, claims.package?.name)) continue;
       contradicted.push({ statementId: s.id, behavior: b.ref });
       if (!contradictedBy.has(s.id)) contradictedBy.set(s.id, []);
       contradictedBy.get(s.id).push(b);

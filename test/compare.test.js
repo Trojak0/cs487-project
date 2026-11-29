@@ -283,13 +283,27 @@ test('a hinted does-not claim is broken only by what it names', () => {
 });
 
 test('an invalid `when` is checked against both runs, with a note; dependency behavior is noted', () => {
-  const ev = installEvidence([T.tcp('192.0.2.1', 443)], 'some-dep');
+  const ev = installEvidence([T.tcp('192.0.2.1', 443)]);
+  const dep = installEvidence([T.tcp('192.0.2.3', 443)], 'some-dep');
   const ex = exerciseEvidence([T.tcp('192.0.2.2', 443)]);
   const s = { ...stmt('network', 'does-not', 'sometimes', 'offline'), when: 'sometimes' };
-  const c = compareClaims(claimsOf([s]), [ev, ex]);
-  assert.deepEqual(c.contradicted.map((x) => x.behavior.run).sort(), ['exercise', 'install']);
+  const c = compareClaims(claimsOf([s]), [ev, dep, ex]);
+  assert.deepEqual(c.contradicted.map((x) => `${x.behavior.run} ${x.behavior.summary}`).sort(), ['exercise connect 192.0.2.2:443/tcp', 'install connect 192.0.2.1:443/tcp']);
   assert.ok(c.notes.some((n) => /does not say when/.test(n)));
   assert.ok(c.notes.some((n) => /dependency install scripts \(some-dep\)/.test(n)));
+});
+
+test("a dependency's install script cannot contradict the top package's claims, but is still undeclared", () => {
+  const dep = installEvidence([T.tcp('192.0.2.1', 443)], 'evil-dep');
+  const offline = stmt('network', 'does-not', 'install', 'no network access');
+  const c = compareClaims(claimsOf([offline]), [dep]);
+  assert.deepEqual(c.contradicted, []);
+  assert.deepEqual(rules(c), ['UNDECLARED_NETWORK:MEDIUM']);
+  // The package's own script, and a script we could not attribute, DO contradict it (fail loud).
+  assert.deepEqual(rules(compareClaims(claimsOf([offline]), [installEvidence([T.tcp('192.0.2.1', 443)], 'demo')])), ['CLAIM_CONTRADICTED:HIGH']);
+  const unknown = normalizeTrace(`${T.wrapper()}\n${T.tcp('192.0.2.1', 443)}\n`, { traceScope: 'scripts', source: 'install', workDir: '/w' });
+  assert.ok(unknown.network.every((n) => n.origin === 'lifecycle:unknown'));
+  assert.deepEqual(rules(compareClaims(claimsOf([offline]), [unknown])), ['CLAIM_CONTRADICTED:HIGH']);
 });
 
 test('hostile claims objects do not crash the stage', () => {
