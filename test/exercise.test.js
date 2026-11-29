@@ -431,6 +431,16 @@ test('live: a package that calls process.exit() on require cannot end the run be
   assert.deepEqual(parseSummary(r.output.stdout).exitCalls, [0]);
 });
 
+test('live: an ES module require() cannot load (top-level await) is loaded with import() and its exports called', live, async () => {
+  const inst = await installFixture('esm-only-pkg');
+  const r = await exercisePackage(inst, { llm: false });
+  const s = parseSummary(r.output.stdout);
+  assert.equal(s.load.how, 'import', JSON.stringify(s));
+  assert.equal(s.load.requireError, 'ERR_REQUIRE_ASYNC_MODULE');
+  assert.ok(s.paths.includes('<module>.lookup') && s.paths.includes('<module>.default'), JSON.stringify(s.paths));
+  assert.equal(judgeExercise(r).verdict, 'SAFE');
+});
+
 test('live: a program that never ends is stopped by the sandbox timeout and its trace is still judged', live, async () => {
   const inst = await installFixture('benign-lib-pkg');
   const r = await exercisePackage(inst, { timeoutMs: 3000, program: { generator: 'template', model: null, notes: ['busy loop'], source: "require('taster-benign-lib-pkg'); for (;;) {}\n" } });

@@ -1,0 +1,8 @@
+{
+  "name": "taster-esm-only-pkg",
+  "version": "1.0.0",
+  "description": "Harmless fixture: an ES module with top-level await, which require() cannot load, so the exercise template must fall back to import(). Touches no files and no network.",
+  "type": "module",
+  "exports": { ".": "./index.js" },
+  "license": "MIT"
+}
