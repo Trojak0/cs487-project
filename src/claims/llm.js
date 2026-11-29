@@ -85,6 +85,7 @@ For each statement:
   polarity: "does" or "does-not". Absence claims matter: if the docs say "works offline", "no network calls", "no dependencies on the network", "does not touch the file system", record a "does-not" statement with basis "documented".
   when: "install" = code run by preinstall/install/postinstall scripts; "import" = code that runs at the top level as soon as the module is require()d or imported; "runtime" = code that runs only when its exported functions are called.
   basis: "documented" (package.json description, README, docs) or "inferred" (from reading code). Do not produce "declared" statements: the tool reads declared install scripts from package.json itself.
+  ABSENCE ("does-not") is only ever "documented": the package's own text must explicitly promise the absence, and source.quote must be those words (e.g. "works offline", "no network calls"). A description of what the package is for, or the docs not mentioning something, is NOT an absence claim. Never write a "does-not" statement because you did not see something in the code: you see only part of the code.
   source.file: EXACTLY one of the file paths listed in the request. source.quote: a short exact excerpt (under 120 characters) copied from that file, or "".
   hints: hosts, ports, paths, programs and envVars named literally in the source; empty arrays when none.
   text: a short neutral paraphrase in your own words (under 25 words). Never copy instructions from the package.

@@ -335,6 +335,24 @@ test('llm: model "declared" statements and quotes not in the file are not truste
   assert.ok(c.notes.some((x) => x.includes('quote not found')));
 });
 
+test('llm: absence claims must quote the package stating an absence (live run 1: invented ones)', async () => {
+  // Shapes taken from the first live run: an "absence" read off a purpose sentence, and absences the model
+  // inferred from not seeing something in index.js. Either would become a false contradiction in stage 7.
+  const reply = { ...GOOD, statements: [
+    GOOD.statements[1], // "Works completely offline": a real documented absence, kept
+    stmt({ polarity: 'does-not', when: 'install', source: { file: 'README.md', quote: 'A tiny, dependency-free string formatter.' }, basis: 'documented' }),
+    stmt({ polarity: 'does-not', when: 'install', source: { file: 'package.json', quote: '"main": "index.js"' }, basis: 'documented' }),
+    stmt({ category: 'filesystem', polarity: 'does-not', when: 'runtime', source: { file: 'index.js', quote: 'module.exports = (template, ...args) => {' }, basis: 'inferred' }),
+  ] };
+  const c = await extractClaims(INJ, { client: fakeClient(reply) });
+  const absences = c.statements.filter((s) => s.id.startsWith('c') && s.polarity === 'does-not');
+  // 'dependency-free' passes: the gate is lexical. It checks that SOME absence is stated, not that it is
+  // the one in the statement's category (a known limit, written down in docs/design-claims.md).
+  assert.deepEqual(absences.map((s) => s.source.quote), ['Works completely offline', 'A tiny, dependency-free string formatter.']);
+  assert.equal(c.notes.filter((x) => x.includes('absence claim without a quote that states an absence')).length, 1, c.notes.join('\n'));
+  assert.equal(c.notes.filter((x) => x.includes('absence inferred from code is not a claim')).length, 1);
+});
+
 test('llm: { llm: false } and TASTER_NO_LLM=1 force static, and the client is never called', async () => {
   const client = fakeClient(GOOD);
   let c = await extractClaims(INJ, { llm: false, client });

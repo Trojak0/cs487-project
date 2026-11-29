@@ -22,6 +22,10 @@ const WHEN = ['install', 'import', 'runtime'];
 const BASIS = ['declared', 'documented', 'inferred'];
 const HINT_KEYS = ['hosts', 'ports', 'paths', 'programs', 'envVars'];
 
+// Words that express absence. A quote backing a "does-not" must contain one ("no network", "works offline",
+// "never phones home", "zero dependencies", "doesn't spawn"); "This is a JavaScript bundler" does not.
+const ABSENCE_WORDS = /\b(no|not|never|none|nothing|without|zero|offline|free|pure)\b|n't\b/i;
+
 export class ClaimsValidationError extends Error {}
 
 const fail = (msg) => { throw new ClaimsValidationError(msg); };
@@ -112,6 +116,20 @@ export function validateLlmClaims(data, shown) {
       const squash = (t) => t.replace(/\s+/g, ' ');
       if (squash(fileText).includes(squash(quote))) source.quote = escapeText(quote, 160);
       else notes.push(escapeText(`model ${where}: quote not found in ${s.source.file}, quote removed`, 300));
+    }
+    // Absence claims are the sharpest input to stage 7 (a "does-not" that is then observed is a
+    // contradiction), so a false one turns a benign package into a finding. The first live run showed
+    // Haiku inventing them: "README does not document network access" became network does-not/documented
+    // for esbuild, whose install script really does download. Two deterministic gates:
+    if (s.polarity === 'does-not' && s.basis === 'inferred') {
+      // Not seeing something in (partial, maybe truncated) code is not the package claiming its absence.
+      notes.push(`dropped model ${where}: an absence inferred from code is not a claim (only the package's own words are)`);
+      return;
+    }
+    if (s.polarity === 'does-not' && !(source.quote && ABSENCE_WORDS.test(source.quote))) {
+      // A documented absence must quote the package saying so, in words that express absence.
+      notes.push(escapeText(`dropped model ${where}: absence claim without a quote that states an absence`, 300));
+      return;
     }
     statements.push({ category: s.category, polarity: s.polarity, when: s.when, text, hints, source, basis: s.basis });
   });
