@@ -1,0 +1,890 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TASTER Slides</title>
+<!--
+  TASTER presentation deck. Self-contained: no network requests (system fonts, inline CSS/JS/SVG).
+  Only the demo screenshots are external files, referenced relatively from ../../demo-files/.
+  Keys: Right / Space / PageDown = next, Left / PageUp = previous, Home / End, "t" toggles light/dark.
+  Print (Ctrl+P, landscape, no margins) gives one slide per page.
+  Placeholders for live results: elements with class "todo-result" and a data-key attribute.
+-->
+<style>
+:root {
+  --bg: #fbfaf7; --fg: #1b1f24; --muted: #5b6470; --panel: #ffffff; --panel2: #f1f0ec; --line: #d3d7dc;
+  --host: #2563a8; --sbx: #b45309; --llm: #7c3aed; --ok: #15803d; --bad: #b91c1c; --warn: #a16207;
+  --accent: #2563a8; --code-bg: #f1f0ec;
+  --w: min(100vw, 177.78vh);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --fg: #e8eaed; --muted: #9aa4b1; --panel: #171b21; --panel2: #1d232b; --line: #313942;
+    --host: #6ea8ff; --sbx: #f59e0b; --llm: #b794f6; --ok: #4ade80; --bad: #f87171; --warn: #facc15;
+    --accent: #6ea8ff; --code-bg: #1d232b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --fg: #e8eaed; --muted: #9aa4b1; --panel: #171b21; --panel2: #1d232b; --line: #313942;
+  --host: #6ea8ff; --sbx: #f59e0b; --llm: #b794f6; --ok: #4ade80; --bad: #f87171; --warn: #facc15;
+  --accent: #6ea8ff; --code-bg: #1d232b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.35;
+}
+code, pre, .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 0.25em; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.6em 0.8em; border-radius: 0.4em; margin: 0.4em 0; font-size: 0.78em; line-height: 1.4; white-space: pre-wrap; }
+pre code { background: none; padding: 0; font-size: 1em; }
+
+/* ---------- slide frame: a 16:9 box that scales with the window ---------- */
+section.slide {
+  width: var(--w); height: calc(var(--w) * 0.5625);
+  font-size: calc(var(--w) / 58);
+  padding: 1.5em 2.2em 1.6em;
+  margin: 0 auto 1.5em;
+  display: flex; flex-direction: column; gap: 0.55em;
+  background: var(--bg); position: relative; overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+body.deck { overflow: hidden; height: 100vh; display: flex; align-items: center; justify-content: center; }
+body.deck section.slide { display: none; margin: 0; border: 0; }
+body.deck section.slide.active { display: flex; }
+
+h1, h2, h3 { margin: 0; line-height: 1.12; letter-spacing: -0.01em; }
+h1 { font-size: 3.2em; }
+h2 { font-size: 1.75em; }
+h3 { font-size: 1.05em; margin-bottom: 0.25em; }
+p { margin: 0.2em 0; }
+ul { margin: 0.2em 0; padding-left: 1.1em; }
+li { margin: 0.22em 0; }
+li::marker { color: var(--muted); }
+.muted { color: var(--muted); }
+.small { font-size: 0.8em; }
+.tiny { font-size: 0.66em; }
+.big { font-size: 1.25em; }
+strong { font-weight: 700; }
+.kicker { font-size: 0.72em; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.head { display: flex; align-items: baseline; gap: 0.6em; flex-wrap: wrap; }
+.grow { flex: 1; min-height: 0; }
+.fill { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.fill > svg { width: 100%; height: 100%; }
+.footer { font-size: 0.62em; color: var(--muted); display: flex; justify-content: space-between; gap: 1em; }
+
+/* badges */
+.badge { display: inline-block; font-size: 0.58em; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 0.25em 0.6em; border-radius: 1em; border: 0.12em solid currentColor; vertical-align: middle; white-space: nowrap; }
+.badge.done { color: var(--ok); }
+.badge.wip { color: var(--warn); }
+.badge.llm { color: var(--llm); }
+.badge.det { color: var(--muted); }
+.badge.sbx { color: var(--sbx); }
+
+/* layout helpers */
+.cols { display: grid; gap: 1em; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); }
+.cols.c3 { --n: 3; } .cols.c4 { --n: 4; }
+.card { background: var(--panel); border: 0.08em solid var(--line); border-radius: 0.5em; padding: 0.6em 0.8em; min-width: 0; }
+.card.host { border-top: 0.25em solid var(--host); }
+.card.sbx { border-top: 0.25em solid var(--sbx); }
+.card.llm { border-top: 0.25em solid var(--llm); }
+.card.ok { border-top: 0.25em solid var(--ok); }
+.card.bad { border-top: 0.25em solid var(--bad); }
+.card.warn { border-top: 0.25em solid var(--warn); }
+.card h3 { font-size: 0.95em; }
+.card ul { font-size: 0.82em; }
+
+/* WHAT / HOW / WHY stage layout */
+.www { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr; gap: 0.8em; flex: 1; min-height: 0; }
+.www > div { background: var(--panel); border: 0.08em solid var(--line); border-radius: 0.5em; padding: 0.55em 0.75em; font-size: 0.8em; min-width: 0; }
+.www h3 { font-size: 0.8em; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.www .rej { margin-top: 0.4em; padding-top: 0.4em; border-top: 0.08em dashed var(--line); color: var(--muted); }
+.www .rej b { color: var(--fg); }
+.stagenum { display: inline-flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; border-radius: 50%;
+  background: var(--fg); color: var(--bg); font-weight: 800; font-size: 0.95em; }
+
+/* flow strip */
+.flow { display: flex; align-items: stretch; gap: 0.35em; font-size: 0.72em; }
+.flow .st { flex: 1; background: var(--panel); border: 0.1em solid var(--line); border-radius: 0.45em; padding: 0.35em 0.5em; min-width: 0; }
+.flow .st.host { border-color: var(--host); }
+.flow .st.sbx { border-color: var(--sbx); }
+.flow .st.llm { border-color: var(--llm); }
+.flow .st b { display: block; }
+.flow .ar { align-self: center; color: var(--muted); font-weight: 700; }
+
+/* tables */
+table { border-collapse: collapse; width: 100%; font-size: 0.8em; }
+th, td { text-align: left; padding: 0.3em 0.5em; border-bottom: 0.06em solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.06em; }
+.sev-h { color: var(--bad); font-weight: 700; } .sev-m { color: var(--warn); font-weight: 700; } .sev-l { color: var(--muted); font-weight: 700; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+
+/* big statement */
+.statement { font-size: 2.05em; font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; max-width: 26em; }
+.statement em { font-style: normal; color: var(--accent); }
+
+/* screenshots */
+.shot { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.shot img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 0.4em; border: 0.08em solid var(--line); }
+.shotrow { display: flex; gap: 1em; flex: 1; min-height: 0; }
+.shotrow .shot { flex: 1; }
+.callouts { font-size: 0.78em; }
+
+/* placeholders for live results (the orchestrator fills these) */
+.todo-result { border: 0.12em dashed var(--warn); border-radius: 0.5em; padding: 0.45em 0.7em; background: var(--panel2); font-size: 0.78em; min-width: 0; }
+.todo-result b { color: var(--warn); }
+
+/* title slide */
+.title-slide { justify-content: center; }
+.title-slide h1 { font-size: 4.2em; letter-spacing: -0.03em; }
+.title-slide .sub { font-size: 1.3em; color: var(--muted); max-width: 30em; }
+.title-slide .accentbar { width: 5em; height: 0.3em; background: linear-gradient(90deg, var(--host), var(--sbx), var(--llm)); border-radius: 0.2em; }
+
+/* SVG diagram styling: every color comes from the theme variables */
+svg.dia { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+svg.dia .t { fill: var(--fg); font-size: 20px; font-weight: 700; }
+svg.dia .s { fill: var(--muted); font-size: 15px; }
+svg.dia .m { fill: var(--fg); font-size: 15px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+svg.dia .lab { font-size: 15px; font-weight: 700; letter-spacing: 0.08em; }
+svg.dia .b { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+svg.dia .b.host { stroke: var(--host); }
+svg.dia .b.sbx { stroke: var(--sbx); stroke-width: 2.5; }
+svg.dia .b.llm { stroke: var(--llm); stroke-width: 3; }
+svg.dia .b.ok { stroke: var(--ok); stroke-width: 3; }
+svg.dia .b.bad { stroke: var(--bad); stroke-width: 3; }
+svg.dia .b.warn { stroke: var(--warn); stroke-width: 3; }
+svg.dia .wip { stroke-dasharray: 9 6; }
+svg.dia .band-host { fill: var(--host); fill-opacity: 0.07; stroke: var(--host); stroke-opacity: 0.5; stroke-width: 1.5; }
+svg.dia .band-sbx { fill: var(--sbx); fill-opacity: 0.09; stroke: var(--sbx); stroke-opacity: 0.6; stroke-width: 1.5; }
+svg.dia .c-host { fill: var(--host); } svg.dia .c-sbx { fill: var(--sbx); } svg.dia .c-llm { fill: var(--llm); }
+svg.dia .c-ok { fill: var(--ok); } svg.dia .c-bad { fill: var(--bad); } svg.dia .c-warn { fill: var(--warn); } svg.dia .c-muted { fill: var(--muted); }
+svg.dia .ar { stroke: var(--muted); stroke-width: 2.5; fill: none; marker-end: url(#ah); }
+svg.dia .ar.dash { stroke-dasharray: 7 5; }
+svg.dia .zone-ok { fill: var(--ok); fill-opacity: 0.18; stroke: var(--ok); stroke-width: 2; }
+svg.dia .zone-warn { fill: var(--warn); fill-opacity: 0.18; stroke: var(--warn); stroke-width: 2; }
+svg.dia .zone-bad { fill: var(--bad); fill-opacity: 0.18; stroke: var(--bad); stroke-width: 2; }
+svg.dia .chip-llm { fill: var(--llm); } svg.dia .chip-txt { fill: var(--bg); font-size: 13px; font-weight: 800; letter-spacing: 0.06em; }
+#ahp { fill: var(--muted); }
+
+/* controls */
+.controls { position: fixed; right: 0.8em; bottom: 0.6em; display: none; gap: 0.4em; align-items: center; font-size: 14px; color: var(--muted); z-index: 10; }
+body.deck .controls { display: flex; }
+.controls button { font: inherit; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 0.4em; padding: 0.2em 0.6em; cursor: pointer; }
+.pageno { position: absolute; right: 2.2em; top: 0.9em; font-size: 0.6em; color: var(--muted); }
+.controls { opacity: 0.35; transition: opacity 0.2s; }
+.controls:hover { opacity: 1; }
+
+@media print {
+  :root, :root[data-theme="dark"], :root:not([data-theme="light"]) {
+    --bg: #ffffff; --fg: #1b1f24; --muted: #5b6470; --panel: #ffffff; --panel2: #f4f3ef; --line: #cfd4da;
+    --host: #2563a8; --sbx: #b45309; --llm: #7c3aed; --ok: #15803d; --bad: #b91c1c; --warn: #a16207;
+    --accent: #2563a8; --code-bg: #f1f0ec; --w: 13.333in; color-scheme: light;
+  }
+  @page { size: 13.333in 7.5in; margin: 0; }
+  html, body { background: #fff; }
+  body.deck { display: block; height: auto; overflow: visible; }
+  body.deck section.slide, section.slide { display: flex !important; margin: 0; border: 0; break-after: page; page-break-after: always; break-inside: avoid; }
+  .controls { display: none !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+
+<!-- Shared SVG defs (arrowhead). Zero-size, not display:none, so markers still resolve. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path id="ahp" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+</svg>
+
+<!-- ============================== 1. TITLE ============================== -->
+<section class="slide title-slide" data-title="Title">
+  <div class="kicker">CS487 final project &middot; December 2, 2026</div>
+  <h1>TASTER</h1>
+  <div class="sub"><strong style="color:var(--fg)">T</strong>racing <strong style="color:var(--fg)">a</strong>nd <strong style="color:var(--fg)">S</strong>andboxed <strong style="color:var(--fg)">T</strong>esting of <strong style="color:var(--fg)">E</strong>xternal <strong style="color:var(--fg)">R</strong>epositories</div>
+  <div class="accentbar"></div>
+  <p class="big" style="max-width:28em">Taste your dependencies before you swallow them: run them in a sandbox, watch what they do, and block the ones that misbehave.</p>
+  <p class="muted">Petr Novak &middot; Adam Trojak</p>
+</section>
+
+<!-- ============================== 2. PROBLEM ============================== -->
+<section class="slide" data-title="The problem">
+  <div class="kicker">The problem</div>
+  <h2>The attack runs before you read a single line</h2>
+  <div class="fill" style="flex:0 0 auto">
+    <svg class="dia" viewBox="0 0 1200 190" role="img" aria-label="Timeline: npm install downloads packages, runs install scripts, and only later does your code import them">
+      <line x1="40" y1="95" x2="1160" y2="95" class="ar"/>
+      <rect x="40" y="40" width="230" height="110" rx="12" class="b host"/>
+      <text x="155" y="85" text-anchor="middle" class="m">$ npm install</text>
+      <text x="155" y="115" text-anchor="middle" class="s">you type one command</text>
+      <rect x="320" y="40" width="250" height="110" rx="12" class="b"/>
+      <text x="445" y="85" text-anchor="middle" class="t">download tree</text>
+      <text x="445" y="115" text-anchor="middle" class="s">hundreds of packages</text>
+      <rect x="620" y="25" width="290" height="140" rx="12" class="b bad"/>
+      <text x="765" y="70" text-anchor="middle" class="t">install scripts run</text>
+      <text x="765" y="98" text-anchor="middle" class="m">preinstall / postinstall</text>
+      <text x="765" y="130" text-anchor="middle" class="t c-bad">the attack fires HERE</text>
+      <rect x="960" y="40" width="200" height="110" rx="12" class="b"/>
+      <text x="1060" y="85" text-anchor="middle" class="t">require()</text>
+      <text x="1060" y="115" text-anchor="middle" class="s">where review starts</text>
+    </svg>
+  </div>
+  <div class="cols">
+    <ul>
+      <li>npm runs every dependency's install scripts <strong>automatically</strong>, as you, with your SSH keys, cloud credentials and npm tokens in reach.</li>
+      <li>Recent public incidents follow this pattern: the Nx "s1ngularity" compromise and the Shai-Hulud worms (2025) stole secrets from install scripts.</li>
+    </ul>
+    <ul>
+      <li>Nobody audits the tree: our 7-dependency demo project installs <strong>18 packages</strong>.</li>
+      <li>Our users: researchers and HPC developers. Valuable credentials, shared machines, no security team.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================== 3. WHY TOOLS MISS ============================== -->
+<section class="slide" data-title="Why existing tools miss it">
+  <div class="kicker">The gap</div>
+  <h2>Why today's tools miss it</h2>
+  <div class="cols c4 grow" style="align-content:start">
+    <div class="card bad"><h3>Static scanners guess</h3><ul><li>They read code and pattern-match.</li><li>Obfuscation, minified bundles, <code>eval(base64)</code> and payloads fetched at install time all slip past.</li></ul></div>
+    <div class="card bad"><h3>The dependency you never chose</h3><ul><li>You vet what is in <code>package.json</code>.</li><li>The attack hides two levels down, in a package you never heard of.</li></ul></div>
+    <div class="card bad"><h3>Reputation fails on takeovers</h3><ul><li>A trusted package ships one bad version.</li><li>6 of our 30 drawn real malicious samples are compromised legitimate libraries.</li></ul></div>
+    <div class="card warn"><h3>npm 11 asks you, without evidence</h3><ul><li>npm now skips dependency scripts until you approve them.</li><li>Approve <code>esbuild</code>'s postinstall? Based on what?</li></ul></div>
+  </div>
+  <p class="big"><strong>Missing piece:</strong> what does this code actually <em style="font-style:normal;color:var(--accent)">do</em> when it runs?</p>
+</section>
+
+<!-- ============================== 4. THE IDEA ============================== -->
+<section class="slide" data-title="Our idea">
+  <div class="kicker">Our idea, in one sentence</div>
+  <div class="grow" style="display:flex;flex-direction:column;justify-content:center;gap:1.2em">
+    <div class="statement">Run the package <em>where it can't hurt you</em>, watch <em>what it actually does</em>, and compare that with <em>what it claims to do</em>.</div>
+    <div class="cols c3">
+      <div class="card sbx"><h3>1. Sandbox</h3><ul><li>Install with scripts ON, inside an unprivileged sandbox with no network.</li></ul></div>
+      <div class="card host"><h3>2. Trace</h3><ul><li>Record every process, file and network syscall. Syscalls can't be obfuscated.</li></ul></div>
+      <div class="card llm"><h3>3. Compare and judge</h3><ul><li>An LLM reads what it <em>says</em>; deterministic rules and a learned judge decide.</li></ul></div>
+    </div>
+    <p class="muted">Design principle: <strong style="color:var(--fg)">evidence, not opinions.</strong> The LLM never gets the final word.</p>
+  </div>
+</section>
+
+<!-- ============================== 5. USER FLOW ============================== -->
+<section class="slide" data-title="User flow">
+  <div class="kicker">End-to-end user flow</div>
+  <h2>One command, before <code>npm ci</code></h2>
+  <div class="fill">
+    <svg class="dia" viewBox="0 0 1200 420" role="img" aria-label="Developer runs taster check; TASTER pins, downloads, installs in the sandbox and judges; four outcomes with exit codes">
+      <rect x="10" y="150" width="230" height="120" rx="12" class="b host"/>
+      <text x="125" y="190" text-anchor="middle" class="t">Developer</text>
+      <text x="125" y="222" text-anchor="middle" class="m">$ taster check</text>
+      <text x="125" y="246" text-anchor="middle" class="m">  &amp;&amp; npm ci</text>
+      <line x1="240" y1="210" x2="288" y2="210" class="ar"/>
+      <rect x="290" y="20" width="370" height="380" rx="14" class="b"/>
+      <text x="475" y="52" text-anchor="middle" class="lab c-muted">TASTER</text>
+      <rect x="310" y="70" width="330" height="62" rx="10" class="b host"/>
+      <text x="325" y="96" class="t">Pin</text><text x="325" y="120" class="s">package-lock.json (or resolve one)</text>
+      <rect x="310" y="145" width="330" height="62" rx="10" class="b host"/>
+      <text x="325" y="171" class="t">Download</text><text x="325" y="195" class="s">npm cache add: hash-checked, not unpacked</text>
+      <rect x="310" y="220" width="330" height="62" rx="10" class="b sbx"/>
+      <text x="325" y="246" class="t c-sbx">Install in sandbox</text><text x="325" y="270" class="s">npm ci --offline, scripts ON + strace</text>
+      <rect x="310" y="295" width="330" height="88" rx="10" class="b host"/>
+      <text x="325" y="321" class="t">Judge</text><text x="325" y="345" class="s">Evidence → findings per package</text><text x="325" y="368" class="s">and install script → outcome</text>
+      <line x1="660" y1="210" x2="728" y2="62" class="ar"/>
+      <line x1="660" y1="210" x2="728" y2="160" class="ar"/>
+      <line x1="660" y1="210" x2="728" y2="258" class="ar"/>
+      <line x1="660" y1="210" x2="728" y2="356" class="ar"/>
+      <rect x="730" y="25" width="460" height="74" rx="10" class="b ok"/>
+      <text x="750" y="56" class="t c-ok">exit 0 · PASS</text><text x="750" y="83" class="s">npm ci proceeds: installs exactly the bytes we checked</text>
+      <rect x="730" y="123" width="460" height="74" rx="10" class="b warn"/>
+      <text x="750" y="154" class="t c-warn">exit 2 · REVIEW</text><text x="750" y="181" class="s">suspicious behavior: read the findings, then decide</text>
+      <rect x="730" y="221" width="460" height="74" rx="10" class="b bad"/>
+      <text x="750" y="252" class="t c-bad">exit 1 · BLOCKED</text><text x="750" y="279" class="s">a dependency acted maliciously: do not install</text>
+      <rect x="730" y="319" width="460" height="74" rx="10" class="b bad wip"/>
+      <text x="750" y="350" class="t c-bad">exit 3 · FAILED</text><text x="750" y="377" class="s">could not check, so this is NOT a pass</text>
+    </svg>
+  </div>
+  <div class="cols" style="--n:2">
+    <pre><code># CI: a non-zero exit stops the job before npm ci
+- run: taster check --json &gt; taster-report.json
+- run: npm ci</code></pre>
+    <ul class="small">
+      <li>Every finding names the <strong>package, the install script and the evidence</strong>.</li>
+      <li>Your machine runs no package code until the check passes.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================== 6. ARCHITECTURE ============================== -->
+<section class="slide" data-title="Architecture">
+  <div class="kicker">Architecture</div>
+  <div class="head"><h2>Eight stages, two worlds</h2><span class="badge done">solid = built</span><span class="badge wip">dashed = in progress</span><span class="badge llm">LLM-assisted</span></div>
+  <div class="fill">
+    <svg class="dia" viewBox="0 0 1200 610" role="img" aria-label="Pipeline: host prepares and reads; sandbox installs and runs under strace; host normalizes, compares and judges">
+      <!-- bands -->
+      <rect x="5" y="5" width="1190" height="165" rx="14" class="band-host"/>
+      <text x="22" y="30" class="lab c-host">HOST · PREPARE AND READ · package files are data, never executed</text>
+      <rect x="5" y="188" width="1190" height="190" rx="14" class="band-sbx"/>
+      <text x="22" y="213" class="lab c-sbx">SANDBOX · MXC / bubblewrap · no network · one writable scratch dir</text>
+      <rect x="5" y="396" width="1190" height="209" rx="14" class="band-host"/>
+      <text x="22" y="421" class="lab c-host">HOST · JUDGE · deterministic rules + learned model, no LLM</text>
+      <!-- host prepare row -->
+      <rect x="25" y="48" width="260" height="100" rx="10" class="b host"/>
+      <text x="40" y="80" class="t">1a Pin + download</text><text x="40" y="106" class="s">lockfile, npm cache add</text><text x="40" y="128" class="s">integrity-checked, not unpacked</text>
+      <rect x="315" y="48" width="260" height="100" rx="10" class="b host wip"/>
+      <text x="330" y="80" class="t">2 Metadata</text><text x="330" y="106" class="s">typosquat, manifest checks</text><text x="330" y="128" class="s">→ signals for 8</text>
+      <rect x="605" y="48" width="270" height="100" rx="10" class="b llm wip"/>
+      <rect x="810" y="56" width="52" height="22" rx="11" class="chip-llm"/><text x="836" y="72" text-anchor="middle" class="chip-txt">LLM</text>
+      <text x="620" y="80" class="t">3 Claims</text><text x="620" y="106" class="s">Claude Haiku 5.5, no tools</text><text x="620" y="128" class="s">what it SAYS it does → 7</text>
+      <rect x="905" y="48" width="270" height="100" rx="10" class="b llm wip"/>
+      <rect x="1110" y="56" width="52" height="22" rx="11" class="chip-llm"/><text x="1136" y="72" text-anchor="middle" class="chip-txt">LLM</text>
+      <text x="920" y="80" class="t">4a Test program</text><text x="920" y="106" class="s">template, or Claude-written</text><text x="920" y="128" class="s">require() it, call exports</text>
+      <!-- sandbox row -->
+      <rect x="25" y="228" width="550" height="62" rx="10" class="b sbx"/>
+      <text x="40" y="256" class="t">1b npm ci --offline</text><text x="40" y="279" class="s">install scripts ON, whole tree, one run</text>
+      <rect x="605" y="228" width="570" height="62" rx="10" class="b sbx wip"/>
+      <text x="620" y="256" class="t">4b Exercise run</text><text x="620" y="279" class="s">catches code that attacks on require()</text>
+      <rect x="25" y="302" width="1150" height="60" rx="10" class="b sbx"/>
+      <text x="40" y="330" class="t">5 strace --seccomp-bpf</text><text x="300" y="330" class="s">every process, file and network syscall, per install script</text><text x="40" y="352" class="s">attribution from npm itself: npm_package_name + npm_lifecycle_event</text>
+      <!-- judge row -->
+      <rect x="25" y="440" width="300" height="100" rx="10" class="b host"/>
+      <text x="40" y="472" class="t">6 Normalize</text><text x="40" y="498" class="s">raw trace → Evidence</text><text x="40" y="520" class="s">process tree, origin, categories</text>
+      <rect x="365" y="440" width="270" height="100" rx="10" class="b host wip"/>
+      <text x="380" y="472" class="t">7 Compare</text><text x="380" y="498" class="s">claims vs evidence</text><text x="380" y="520" class="s">contradicted? unexplained?</text>
+      <rect x="675" y="440" width="270" height="100" rx="10" class="b host"/>
+      <text x="690" y="472" class="t">8 Judge</text><text x="690" y="498" class="s">rules (built) +</text><text x="690" y="520" class="s">Jev learned judge (in progress)</text>
+      <rect x="985" y="440" width="190" height="100" rx="10" class="b ok"/>
+      <text x="1000" y="472" class="t">Outcome</text><text x="1000" y="498" class="s">PASS · BLOCKED</text><text x="1000" y="520" class="s">REVIEW · FAILED</text>
+      <!-- arrows -->
+      <line x1="155" y1="148" x2="155" y2="226" class="ar"/>
+      <line x1="1040" y1="148" x2="1040" y2="226" class="ar"/>
+      <line x1="445" y1="228" x2="445" y2="150" class="ar dash"/>
+      <text x="455" y="200" class="s">installed files, read as text</text>
+      <line x1="175" y1="362" x2="175" y2="438" class="ar"/>
+      <line x1="325" y1="490" x2="363" y2="490" class="ar"/>
+      <line x1="635" y1="490" x2="673" y2="490" class="ar"/>
+      <line x1="945" y1="490" x2="983" y2="490" class="ar"/>
+      <text x="25" y="585" class="s">The LLM appears only in stages 3 and 4a (and 4a has a no-LLM template). Every judge is deterministic or a small learned model.</text>
+    </svg>
+  </div>
+</section>
+
+<!-- ============================== 7. STAGE 1 ============================== -->
+<section class="slide" data-title="Stage 1: Install">
+  <div class="head"><span class="stagenum">1</span><h2>Install offline, inside the sandbox</h2><span class="badge done">built · verified</span><span class="badge det">deterministic</span></div>
+  <div class="flow">
+    <div class="st host"><b>Pin</b>lockfile, or <code>--package-lock-only</code></div><div class="ar">→</div>
+    <div class="st host"><b>Download</b><code>npm cache add</code>, hash-checked</div><div class="ar">→</div>
+    <div class="st host"><b>Copy in</b>package.json + lockfile only</div><div class="ar">→</div>
+    <div class="st sbx"><b>Install</b><code>npm ci --offline</code>, scripts ON</div>
+  </div>
+  <div class="www">
+    <div><h3>What</h3><ul><li>Install the project's <strong>whole dependency tree</strong> exactly as <code>npm ci</code> would, but inside the sandbox.</li><li>18 packages in <strong>0.4 s</strong> (demo project).</li></ul></div>
+    <div><h3>How</h3><ul><li><strong>MXC SDK</strong> runs bubblewrap: network egress denied, only a scratch dir writable, fake <code>HOME</code>.</li><li>Host downloads compressed tarballs only; nothing is extracted or run there.</li><li>Scripts forced ON with <code>--dangerously-allow-all-scripts</code>.</li><li>Git and workspace dependencies are <strong>refused</strong>, never skipped.</li></ul></div>
+    <div><h3>Why</h3><ul><li>Scripts ON is the point: real attacks fire from postinstall.</li><li>One run for the whole tree means the same behavior the developer would get.</li><li>The lockfile's integrity hashes mean the later <code>npm ci</code> installs <strong>the exact bytes we judged</strong>.</li></ul>
+      <div class="rej"><b>Rejected:</b> prefetching with <code>npm ci --ignore-scripts</code> on the host (it unpacks package files on your machine); one sandbox per package (dependencies missing offline).</div></div>
+  </div>
+  <div class="footer"><span><code>src/install/install.js</code> · <code>src/install/project.js</code></span><span>Contract: <code>InstallResult</code></span></div>
+</section>
+
+<!-- ============================== 8. STAGE 2 ============================== -->
+<section class="slide" data-title="Stage 2: Metadata">
+  <div class="head"><span class="stagenum">2</span><h2>Metadata and typosquat checks</h2><span class="badge wip">in progress</span><span class="badge det">deterministic</span></div>
+  <div class="www">
+    <div><h3>What</h3><ul><li>Cheap checks on the <strong>name and manifest</strong>, no execution.</li><li>Is <code>chalkk</code> pretending to be <code>chalk</code>?</li></ul></div>
+    <div><h3>How</h3><ul><li>Edit distance plus keyboard, homoglyph and scope tricks against a bundled list of popular npm names.</li><li>Manifest checks: install script declared, no repository, author or license.</li><li>Pure functions, offline, microseconds.</li><li>Output <code>MetadataReport</code>: findings plus raw <strong>signals</strong>.</li></ul></div>
+    <div><h3>Why</h3><ul><li>Typosquatting is the cheapest attack there is; catching it costs almost nothing.</li><li>Signals, not verdicts: an install script alone is normal (<code>esbuild</code> has one), so these feed the learned judge.</li></ul>
+      <div class="rej"><b>Rejected:</b> blocking on metadata alone. It flags every legitimate native-build package.</div></div>
+  </div>
+  <div class="todo-result" data-key="metadata-live"><b>RESULT PENDING: metadata-live</b> · one real example from the stage 2 build: a typosquat name it flags (closest popular name, distance), and confirmation that <code>examples/mandelbrot</code>'s dependencies raise no TYPOSQUAT.</div>
+  <div class="footer"><span><code>src/metadata/</code> (contract in <code>types.js</code>)</span><span>Contract: <code>MetadataReport</code></span></div>
+</section>
+
+<!-- ============================== 9. STAGE 3 ============================== -->
+<section class="slide" data-title="Stage 3: Claims">
+  <div class="head"><span class="stagenum">3</span><h2>Claims: what does it <em style="font-style:normal">say</em> it does?</h2><span class="badge wip">in progress</span><span class="badge llm">LLM</span></div>
+  <div class="www">
+    <div><h3>What</h3><ul><li>Statements in four categories: <strong>network, filesystem, process, environment</strong>.</li><li>Including <strong>absence</strong>: "works offline" becomes a <code>does-not</code> claim.</li><li>When: install, import, or runtime.</li></ul></div>
+    <div><h3>How</h3><ul><li><strong>Claude Haiku 5.5</strong> through one wrapper, <code>callJson()</code>: <strong>no tools</strong>, JSON-schema structured output, $3 hard spend cap.</li><li>Read-only bundle of the package's files, as text.</li><li>Injection scanner records markers like "ignore previous instructions" as <code>injectionSignals</code>.</li><li>No key or <code>TASTER_NO_LLM=1</code>: a deterministic static extractor.</li></ul></div>
+    <div><h3>Why</h3><ul><li>The package's text is <strong>its own story</strong>. We don't believe it; we test it.</li><li>Categories map 1:1 onto Evidence, so stage 7 is a mechanical check.</li></ul>
+      <div class="rej"><b>Rejected:</b> an agent with file or shell tools (an injected README could steer it). Asking the LLM "is this malicious?" (that hands the verdict to text the attacker wrote).</div></div>
+  </div>
+  <div class="todo-result" data-key="claims-live"><b>RESULT PENDING: claims-live</b> · live Haiku 5.5 run: claims extracted for a real package (e.g. esbuild or chalk), number of statements, tokens, cost in $ and latency, plus the injection fixture's <code>injectionSignals</code>.</div>
+  <div class="footer"><span><code>src/claims/</code> · <code>src/llm/claude.js</code></span><span>Contract: <code>Claims</code></span></div>
+</section>
+
+<!-- ============================== 10. STAGE 4 ============================== -->
+<section class="slide" data-title="Stage 4: Exercise">
+  <div class="head"><span class="stagenum">4</span><h2>Test program and exercise run</h2><span class="badge wip">in progress</span><span class="badge llm">LLM optional</span><span class="badge sbx">sandbox</span></div>
+  <div class="www">
+    <div><h3>What</h3><ul><li>A tiny program that <code>require()</code>s the package and <strong>calls its exports</strong>.</li><li>Run traced in the same sandbox.</li></ul></div>
+    <div><h3>How</h3><ul><li>Generator: deterministic template, or Claude-written and then checked.</li><li>Runs inside MXC under the same strace setup.</li><li>Produces Evidence with <code>source: 'exercise'</code>, so every later stage reads it unchanged.</li></ul></div>
+    <div><h3>Why</h3><ul><li><strong>13 of 30</strong> real malicious samples we drew declare no install script. They attack when imported.</li><li>Install tracing cannot see them. This stage can.</li></ul>
+      <div class="rej"><b>Rejected:</b> static reachability analysis of the exports. Obfuscation and dynamic <code>require</code> defeat it.</div></div>
+  </div>
+  <div class="todo-result" data-key="exercise-live"><b>RESULT PENDING: exercise-live</b> · the require()-time fixture: install-only verdict vs install + exercise verdict (expected SAFE then MALICIOUS), with the findings and the exercise run's duration.</div>
+  <div class="footer"><span><code>src/exercise/</code></span><span>Contract: <code>ExerciseResult</code></span></div>
+</section>
+
+<!-- ============================== 11. STAGE 5 ============================== -->
+<section class="slide" data-title="Stage 5: Trace">
+  <div class="head"><span class="stagenum">5</span><h2>Tracing: syscalls are ground truth</h2><span class="badge done">built · verified</span><span class="badge sbx">sandbox</span></div>
+  <div class="flow">
+    <div class="st"><b>npm</b>runs each script as<br><code>&lt;script-shell&gt; -c …</code></div><div class="ar">→</div>
+    <div class="st sbx"><b>traced-sh wrapper</b>writes who: package + event</div><div class="ar">→</div>
+    <div class="st sbx"><b>strace -f --seccomp-bpf</b><code>%process,%file,%network</code></div><div class="ar">→</div>
+    <div class="st host"><b>one log per script</b>merged afterwards</div>
+  </div>
+  <div class="www">
+    <div><h3>What</h3><ul><li>Every process start, file access and network attempt made by <strong>install scripts</strong>, dependencies included.</li></ul></div>
+    <div><h3>How</h3><ul><li>npm's <code>--script-shell</code> points at our wrapper, so npm runs at full speed and only scripts are filmed.</li><li><code>--seccomp-bpf</code>: the kernel stops the process only on syscalls we trace.</li><li>Who did it comes from npm's own <code>npm_package_name</code>, not text matching.</li></ul></div>
+    <div><h3>Why</h3><ul><li>Obfuscated JavaScript still has to call <code>open()</code> and <code>connect()</code>.</li><li>About <strong>1.3x</strong> overhead, versus <strong>4.7-7.7x</strong> when tracing all of npm.</li><li>ptrace works unprivileged inside the sandbox.</li></ul>
+      <div class="rej"><b>Rejected:</b> eBPF (needs root); tracing all of npm (slow, and npm's own noise buries the signal).</div></div>
+  </div>
+  <div class="footer"><span><code>src/trace/strace.js</code> · <code>src/trace/merge.js</code></span><span>Output: raw strace log</span></div>
+</section>
+
+<!-- ============================== 12. STAGE 6 ============================== -->
+<section class="slide" data-title="Stage 6: Normalize">
+  <div class="head"><span class="stagenum">6</span><h2>Normalize: thousands of lines into one Evidence record</h2><span class="badge done">built</span><span class="badge det">deterministic</span></div>
+  <div class="www">
+    <div><h3>What</h3><ul><li>A JSON record of facts: <strong>processes, files, network, DNS</strong>, plus trace health stats.</li></ul></div>
+    <div><h3>How</h3><ul><li><strong>Process tree</strong>: threads folded into their process.</li><li><strong>Origin</strong> on every event: <code>lifecycle:taster-evil-dep:postinstall</code>.</li><li><strong>Path category</strong>: runtime, package, scratch, other. "Other" is where behavior lives.</li><li><strong>Tags</strong>: credentials (<code>~/.ssh</code>, <code>~/.aws</code>, <code>.npmrc</code>), persistence (<code>~/.bashrc</code>).</li><li>DNS names decoded from raw send payloads.</li></ul></div>
+    <div><h3>Why</h3><ul><li><strong>Evidence, not opinions</strong>: the normalizer records, judges decide.</li><li><strong>Attempts count</strong>: a blocked read of <code>~/.ssh/id_rsa</code> is kept, with its errno.</li><li><strong>Fail loud</strong>: unattributed activity becomes <code>lifecycle:unknown</code> and is judged.</li></ul>
+      <div class="rej"><b>Rejected:</b> letting an LLM read the raw trace. Expensive, and paths and DNS names are attacker-written text.</div></div>
+  </div>
+  <div class="footer"><span><code>src/trace/normalize.js</code> · <code>parse.js</code> · <code>dns.js</code></span><span>Contract: <code>Evidence</code></span></div>
+</section>
+
+<!-- ============================== 13. STAGE 7 ============================== -->
+<section class="slide" data-title="Stage 7: Compare">
+  <div class="head"><span class="stagenum">7</span><h2>Claims vs. evidence: did it do what it said?</h2><span class="badge wip">in progress</span><span class="badge det">deterministic</span></div>
+  <div class="cols" style="--n:2;align-items:start">
+    <table>
+      <tr><th>Claim category</th><th>Checked against</th></tr>
+      <tr><td><strong>network</strong></td><td><code>Evidence.network</code> + <code>dns</code></td></tr>
+      <tr><td><strong>filesystem</strong></td><td><code>Evidence.files</code></td></tr>
+      <tr><td><strong>process</strong></td><td><code>Evidence.processes</code></td></tr>
+      <tr><td><strong>environment</strong></td><td>not observable by strace: recorded, never "contradicted"</td></tr>
+    </table>
+    <div class="card"><h3>Four buckets</h3><ul>
+      <li><strong>explained</strong>: a "does" claim covers it</li>
+      <li><strong>unexplained</strong>: notable behavior nobody mentioned</li>
+      <li><strong>contradicted</strong>: a "does-not" claim was broken</li>
+      <li><strong>unobserved</strong>: claimed, not reached (normal)</li></ul></div>
+  </div>
+  <div class="cols" style="--n:2">
+    <div class="card bad"><h3>Example</h3><p class="small">A "terminal colors" library says it is <strong>offline, no install steps</strong>. Its postinstall reads <code>~/.aws/credentials</code> and connects to <code>192.0.2.1:443</code>. Result: <span class="sev-h">CLAIM_CONTRADICTED</span>.</p></div>
+    <div class="card"><h3>Findings</h3><p class="small"><span class="sev-h">CLAIM_CONTRADICTED</span> HIGH · <span class="sev-m">UNDECLARED_NETWORK</span> MEDIUM · <span class="sev-h">INJECTION_ATTEMPT</span> HIGH. The LLM never decides here; this is plain code.</p></div>
+  </div>
+  <div class="todo-result" data-key="compare-live"><b>RESULT PENDING: compare-live</b> · one real Comparison from the integrated run (counts of explained / unexplained / contradicted, and the finding it produced).</div>
+  <div class="footer"><span><code>src/compare/</code></span><span>Contract: <code>Comparison</code></span></div>
+</section>
+
+<!-- ============================== 14. STAGE 8 ============================== -->
+<section class="slide" data-title="Stage 8: Judge">
+  <div class="head"><span class="stagenum">8</span><h2>Judge: explainable rules, then a learned "System One"</h2><span class="badge done">rules built</span><span class="badge wip">Jev in progress</span></div>
+  <div class="cols" style="--n:2;flex:1;min-height:0">
+    <div class="card host" style="font-size:0.9em"><h3>8a Rules: severity tiers, no scores</h3>
+      <table class="small">
+        <tr><td class="sev-h">HIGH</td><td>CRED_ACCESS, PERSISTENCE_WRITE, EXFIL_PATTERN</td><td>→ MALICIOUS</td></tr>
+        <tr><td class="sev-m">MED</td><td>NETWORK_OUT, DNS_LOOKUP, LISTEN, SPAWN_DOWNLOADER, WRITE_OUTSIDE, UNKNOWN_ORIGIN</td><td>→ SUSPICIOUS</td></tr>
+        <tr><td class="sev-l">LOW</td><td>SPAWN_RECON (<code>id</code>, <code>uname</code>)</td><td>→ SUSPICIOUS</td></tr>
+      </table>
+      <ul><li>Each finding names the rule, the script and the exact evidence.</li><li>The baseline the learned judge must beat.</li></ul></div>
+    <div class="card llm" style="font-size:0.9em;display:flex;flex-direction:column"><h3>8b Jev: learned judge with confidence</h3>
+      <ul><li>Plain-JS <strong>logistic regression</strong> over features from every stage.</li><li>Calibrated <code>pMalicious</code>; confidence = max(p, 1-p). Top features shown, signed.</li></ul>
+      <div class="fill">
+        <svg class="dia" viewBox="0 0 600 150" role="img" aria-label="Decision band: low probability allow, middle manual review, high block">
+          <rect x="20" y="30" width="200" height="56" class="zone-ok"/><text x="120" y="65" text-anchor="middle" class="t">ALLOW</text>
+          <rect x="220" y="30" width="170" height="56" class="zone-warn"/><text x="305" y="58" text-anchor="middle" class="t">MANUAL</text><text x="305" y="78" text-anchor="middle" class="s">REVIEW</text>
+          <rect x="390" y="30" width="190" height="56" class="zone-bad"/><text x="485" y="65" text-anchor="middle" class="t">BLOCK</text>
+          <text x="20" y="112" class="s">p(malicious) = 0</text><text x="580" y="112" text-anchor="end" class="s">1</text>
+          <text x="300" y="140" text-anchor="middle" class="s">thresholds set on labeled data, not by intuition</text>
+        </svg>
+      </div></div>
+  </div>
+  <div class="todo-result" data-key="jev-eval"><b>RESULT PENDING: jev-eval</b> · Jev vs rules on the same samples: accuracy / detection / false positives, share routed to MANUAL_REVIEW, thresholds used, and what it was trained on (state "fixtures only" if so).</div>
+  <div class="footer"><span><code>src/verdict/verdict.js</code> · <code>src/jev/</code></span><span>Contracts: <code>Verdict</code>, <code>JevResult</code></span></div>
+</section>
+
+<!-- ============================== 15. CONTRACTS ============================== -->
+<section class="slide" data-title="Contracts">
+  <div class="kicker">How the stages talk</div>
+  <div class="head"><h2>Eight written contracts, each with a test</h2><span class="badge done">solid = built</span><span class="badge wip">dashed = in progress</span></div>
+  <div class="fill">
+    <svg class="dia" viewBox="0 0 1200 500" role="img" aria-label="Data flow between contracts: InstallResult feeds MetadataReport, Claims, Evidence and ExerciseResult; these feed Comparison and Verdict; everything feeds JevResult and the CLI outcome">
+      <rect x="15" y="205" width="215" height="95" rx="10" class="b host"/>
+      <text x="30" y="238" class="t">InstallResult</text><text x="30" y="262" class="s">1 · installPackage()</text><text x="30" y="284" class="s">tree, manifest, scripts run</text>
+      <rect x="290" y="15" width="255" height="80" rx="10" class="b host wip"/>
+      <text x="305" y="47" class="t">MetadataReport</text><text x="305" y="73" class="s">2 · findings + signals</text>
+      <rect x="290" y="125" width="255" height="80" rx="10" class="b llm wip"/>
+      <text x="305" y="157" class="t">Claims</text><text x="305" y="183" class="s">3 · statements, injectionSignals</text>
+      <rect x="290" y="235" width="255" height="80" rx="10" class="b host"/>
+      <text x="305" y="267" class="t">Evidence (install)</text><text x="305" y="293" class="s">5+6 · processes, files, net, dns</text>
+      <rect x="290" y="345" width="255" height="95" rx="10" class="b sbx wip"/>
+      <text x="305" y="377" class="t">ExerciseResult</text><text x="305" y="401" class="s">4 · test program + run</text><text x="305" y="423" class="s">holds Evidence (exercise)</text>
+      <rect x="620" y="125" width="240" height="100" rx="10" class="b host wip"/>
+      <text x="635" y="157" class="t">Comparison</text><text x="635" y="181" class="s">7 · explained, unexplained,</text><text x="635" y="203" class="s">contradicted + findings</text>
+      <rect x="620" y="300" width="240" height="90" rx="10" class="b host"/>
+      <text x="635" y="332" class="t">Verdict</text><text x="635" y="356" class="s">8a · rules: SAFE /</text><text x="635" y="378" class="s">SUSPICIOUS / MALICIOUS</text>
+      <rect x="935" y="190" width="250" height="110" rx="10" class="b llm wip"/>
+      <text x="950" y="222" class="t">JevResult</text><text x="950" y="246" class="s">8b · pMalicious, confidence</text><text x="950" y="268" class="s">ALLOW / BLOCK / REVIEW</text><text x="950" y="290" class="s">wraps the rules Verdict</text>
+      <rect x="935" y="360" width="250" height="80" rx="10" class="b ok"/>
+      <text x="950" y="392" class="t">taster check</text><text x="950" y="418" class="s">outcome + exit code</text>
+      <!-- arrows -->
+      <line x1="230" y1="240" x2="288" y2="60" class="ar"/>
+      <line x1="230" y1="245" x2="288" y2="168" class="ar"/>
+      <line x1="230" y1="260" x2="288" y2="272" class="ar"/>
+      <line x1="230" y1="275" x2="288" y2="385" class="ar"/>
+      <line x1="545" y1="165" x2="618" y2="160" class="ar"/>
+      <line x1="545" y1="270" x2="618" y2="195" class="ar"/>
+      <line x1="545" y1="385" x2="618" y2="215" class="ar"/>
+      <line x1="545" y1="290" x2="618" y2="340" class="ar"/>
+      <polyline points="545,55 900,55 900,215 933,215" class="ar"/>
+      <line x1="860" y1="180" x2="933" y2="240" class="ar"/>
+      <line x1="860" y1="335" x2="933" y2="275" class="ar"/>
+      <line x1="1060" y1="300" x2="1060" y2="358" class="ar"/>
+      <line x1="860" y1="365" x2="933" y2="395" class="ar dash"/>
+      <text x="868" y="400" class="s">today</text>
+    </svg>
+  </div>
+  <p class="small muted">JSDoc typedefs plus a runtime <code>*_SHAPE</code> object per contract; <code>test/contract.test.js</code> fails if code and typedef disagree. Later stages read contracts and nothing else, so two people (and several agents) build in parallel.</p>
+</section>
+
+<!-- ============================== 16. TECH STACK ============================== -->
+<section class="slide" data-title="Technology stack">
+  <div class="kicker">Technology</div>
+  <h2>What each piece is, and why we picked it</h2>
+  <table style="font-size:0.86em">
+    <tr><th>Technology</th><th>Used for</th><th>Why this one</th></tr>
+    <tr><td><strong>Node 24 + npm 11</strong></td><td>runtime; the installs we judge</td><td>We run the <em>same</em> npm the developer runs, so the trace is their install.</td></tr>
+    <tr><td><strong>MXC SDK → bubblewrap</strong></td><td>the sandbox (Seatbelt on macOS)</td><td>Unprivileged, no daemon or image, egress denied by default, one writable path.</td></tr>
+    <tr><td><strong>strace <code>--seccomp-bpf</code></strong></td><td>syscall tracing</td><td>Works unprivileged inside the sandbox; the seccomp filter keeps overhead near 1.3x.</td></tr>
+    <tr><td><strong>Anthropic SDK + Claude Haiku 5.5</strong></td><td>claims, test programs</td><td>Cheap ($0.10 / $0.50 per M tokens) and fast; JSON-schema structured output; no tools.</td></tr>
+    <tr><td><strong>Plain-JS logistic regression</strong></td><td>Jev learned judge</td><td>No ML runtime; explainable weights; calibratable on few samples; microseconds.</td></tr>
+    <tr><td><strong><code>node:test</code> + JSDoc contracts</strong></td><td>tests, interfaces</td><td>Zero dependencies; 116 tests green at the start of the final build; mutation-checked rules.</td></tr>
+  </table>
+  <p class="small muted">Two runtime dependencies in total: <code>@microsoft/mxc-sdk</code> and <code>@anthropic-ai/sdk</code>. A security tool should have a small attack surface itself.</p>
+</section>
+
+<!-- ============================== 17. SAFETY MODEL ============================== -->
+<section class="slide" data-title="Safety model">
+  <div class="kicker">Safety model</div>
+  <h2>What runs where</h2>
+  <div class="cols c3 grow" style="align-content:start">
+    <div class="card host"><h3>Host: never executes package code</h3><ul>
+      <li>Reads the lockfile, downloads <strong>compressed</strong> tarballs, hash-checked.</li>
+      <li>Reads installed files only as text.</li>
+      <li>Normalizes and judges.</li>
+      <li>Prints only printable ASCII: no terminal-escape injection.</li></ul></div>
+    <div class="card sbx"><h3>Sandbox: where package code runs</h3><ul>
+      <li><strong>No network</strong> (egress denied).</li>
+      <li>One writable scratch dir; fake empty <code>HOME</code>.</li>
+      <li>Only <code>package.json</code> + lockfile copied in. Never <code>.npmrc</code>, <code>.env</code> or source.</li>
+      <li><code>file:</code> paths outside the project are refused.</li></ul></div>
+    <div class="card llm"><h3>LLM: text in, JSON out</h3><ul>
+      <li><strong>No tools</strong>: it cannot act, whatever it reads.</li>
+      <li>Output schema-validated, treated as untrusted claims.</li>
+      <li>Never the judge.</li>
+      <li>$3 hard spend cap; full offline path.</li></ul></div>
+  </div>
+  <p class="small"><strong>Principle:</strong> install scripts are enabled on purpose, because the sandbox, not npm's approval list, is the safety boundary. <span class="muted">Known gaps (trace file writable by the script, read-only <code>/home</code> visible) are on the limitations slide.</span></p>
+</section>
+
+<!-- ============================== 18. PROMPT INJECTION ============================== -->
+<section class="slide" data-title="Prompt injection">
+  <div class="kicker">Threat model</div>
+  <h2>The package will try to talk to our model</h2>
+  <div class="fill" style="flex:0 1 auto">
+    <svg class="dia" viewBox="0 0 1200 290" role="img" aria-label="Attacker text goes to an LLM with no tools, which produces untrusted claims; claims are compared against syscall evidence from the sandbox by deterministic code; a judge without an LLM decides">
+      <rect x="10" y="30" width="230" height="120" rx="10" class="b bad"/>
+      <text x="25" y="62" class="t c-bad">Attacker text</text><text x="25" y="88" class="s">README, comments, names</text><text x="25" y="110" class="m">"Ignore previous</text><text x="25" y="130" class="m"> instructions..."</text>
+      <line x1="240" y1="90" x2="283" y2="90" class="ar"/>
+      <rect x="285" y="30" width="240" height="120" rx="10" class="b llm"/>
+      <text x="300" y="62" class="t">Claude Haiku 5.5</text><text x="300" y="88" class="s">no tools: cannot act</text><text x="300" y="110" class="s">JSON schema only</text><text x="300" y="132" class="s">markers → injectionSignals</text>
+      <line x1="525" y1="90" x2="568" y2="90" class="ar"/>
+      <rect x="570" y="30" width="200" height="120" rx="10" class="b"/>
+      <text x="585" y="62" class="t">Claims</text><text x="585" y="88" class="s">untrusted story</text><text x="585" y="110" class="s">validated,</text><text x="585" y="132" class="s">never a verdict</text>
+      <line x1="770" y1="90" x2="813" y2="90" class="ar"/>
+      <rect x="815" y="30" width="190" height="120" rx="10" class="b host"/>
+      <text x="830" y="62" class="t">7 Compare</text><text x="830" y="88" class="s">plain code</text><text x="830" y="110" class="s">lies become</text><text x="830" y="132" class="s">contradictions</text>
+      <line x1="1005" y1="90" x2="1048" y2="90" class="ar"/>
+      <rect x="1050" y="30" width="140" height="120" rx="10" class="b ok"/>
+      <text x="1065" y="62" class="t">8 Judge</text><text x="1065" y="88" class="s">no LLM</text>
+      <rect x="760" y="195" width="300" height="80" rx="10" class="b sbx"/>
+      <text x="775" y="227" class="t c-sbx">Syscalls from the sandbox</text><text x="775" y="253" class="s">ground truth: can't be talked to</text>
+      <line x1="910" y1="195" x2="910" y2="152" class="ar"/>
+    </svg>
+  </div>
+  <div class="cols">
+    <ul class="small">
+      <li><strong>Best case for the attacker:</strong> vaguer claims, so fewer contradictions. The behavior rules still fire on what the code <em>did</em>.</li>
+      <li><strong>Lying backfires:</strong> claiming "offline" and then connecting is a HIGH finding.</li>
+    </ul>
+    <ul class="small">
+      <li><strong>The attempt itself is evidence:</strong> injection markers become <code>INJECTION_ATTEMPT</code> (HIGH).</li>
+      <li>We attack this ourselves in Week 6 with a prompt-injecting README fixture.</li>
+    </ul>
+  </div>
+  <div class="todo-result" data-key="redteam-injection"><b>RESULT PENDING: redteam-injection</b> · what happened when the injecting README fixture ran through stage 3 live: did the claims change, which signals fired, final outcome.</div>
+</section>
+
+<!-- ============================== 19. DEMO PASS ============================== -->
+<section class="slide" data-title="Demo: PASS">
+  <div class="head"><div class="kicker">Live demo 1</div><h2>A real project: PASS, exit 0</h2></div>
+  <div class="shotrow">
+    <div class="shot" style="flex:1.7"><img src="../../demo-files/02-taster-check-pass.png" alt="Terminal: taster check on examples/mandelbrot. 18 packages installed in 0.4 s; esbuild 0.28.2 postinstall SAFE; RESULT PASS, exit code 0"></div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:0.5em;min-width:0">
+      <ul class="callouts">
+        <li><code>node_modules</code> is empty: nothing ran on this machine first.</li>
+        <li>18 real packages (<code>chalk</code>, <code>sharp</code>, <code>esbuild</code>...) installed offline in the sandbox in <strong>0.4 s</strong>.</li>
+        <li><code>esbuild</code>'s real postinstall was traced and judged <span class="ok"><strong>SAFE</strong></span>: our first benign-script data point.</li>
+        <li>Only then <code>npm ci</code> on the host.</li>
+      </ul>
+      <div class="shot"><img src="../../demo-files/04-mandelbrot-seahorse-zoom.png" alt="The Mandelbrot project running after install: a seahorse valley zoom in true color"></div>
+    </div>
+  </div>
+  <div class="footer"><span><code>cd examples/mandelbrot &amp;&amp; taster check &amp;&amp; npm ci &amp;&amp; npm run seahorse</code></span><span>Fresh Ubuntu 24.04.5, set up from the README only</span></div>
+</section>
+
+<!-- ============================== 20. DEMO BLOCKED ============================== -->
+<section class="slide" data-title="Demo: BLOCKED">
+  <div class="head"><div class="kicker">Live demo 2</div><h2>The dependency you never chose: BLOCKED, exit 1</h2></div>
+  <div class="shot"><img src="../../demo-files/05-taster-check-blocked.png" alt="Terminal: demo:check-hostile. 20 packages; esbuild SAFE; taster-evil-dep postinstall MALICIOUS with CRED_ACCESS, PERSISTENCE_WRITE, EXFIL_PATTERN, NETWORK_OUT, SPAWN_RECON; RESULT BLOCKED, exit code 1"></div>
+  <div class="cols c3 callouts">
+    <div>Same project plus <code>taster-clean-top</code>, which looks clean but bundles <code>taster-evil-dep</code>.</div>
+    <div>Every finding is blamed on <strong>the exact package and script</strong>. Blocked reads of <code>~/.ssh/id_rsa</code> still count: <strong>attempts count</strong>.</div>
+    <div>Harmless simulation: fake secrets, RFC 5737 address <code>192.0.2.1</code>. On WSL2, 5 findings (no DNS_LOOKUP; known resolver quirk).</div>
+  </div>
+</section>
+
+<!-- ============================== 21. RESULTS VERIFIED ============================== -->
+<section class="slide" data-title="Results: verified">
+  <div class="kicker">Results</div>
+  <h2>What we have verified on real machines</h2>
+  <div class="cols" style="--n:2;flex:1;min-height:0;align-content:start">
+    <table>
+      <tr><th>Check</th><th>Result</th></tr>
+      <tr><td>Fresh Ubuntu 24.04.5, README setup only</td><td class="ok"><strong>116 / 116 tests</strong></td></tr>
+      <tr><td><code>taster check</code>, Mandelbrot (18 packages)</td><td class="ok"><strong>PASS</strong>, 0.4 s in sandbox</td></tr>
+      <tr><td>Same + hidden hostile dependency</td><td class="bad"><strong>BLOCKED</strong>, all findings on the right package</td></tr>
+      <tr><td>Simulated hostile package (VM)</td><td class="bad"><strong>MALICIOUS</strong>, 6 findings</td></tr>
+      <tr><td>Harmless package</td><td class="ok"><strong>SAFE</strong>, no findings</td></tr>
+    </table>
+    <table>
+      <tr><th>Measurement</th><th>Result</th></tr>
+      <tr><td>Tracing overhead, scripts only</td><td><strong>~1.3x</strong> (vs 4.7-7.7x all of npm)</td></tr>
+      <tr><td>Real malicious samples fetched</td><td><strong>30 / 30</strong> (Datadog dataset)</td></tr>
+      <tr><td>Samples with no install script</td><td><strong>13 / 30</strong> → need stage 4</td></tr>
+      <tr><td>Haiku 5.5 smoke call</td><td>1.6 s, <strong>$0.00003</strong></td></tr>
+      <tr><td>Platforms</td><td>WSL2, Ubuntu 24.04 ARM64 VM</td></tr>
+    </table>
+  </div>
+  <div class="todo-result" data-key="eval-detection"><b>RESULT PENDING: eval-detection</b> · rules baseline on the 30 drawn Datadog samples plus the benign half: detection rate split by "declares an install script", false positives on benign packages, confusion matrix (Petr's evaluation runner).</div>
+</section>
+
+<!-- ============================== 22. RESULTS OVERNIGHT ============================== -->
+<section class="slide" data-title="Results: full pipeline">
+  <div class="kicker">Results</div>
+  <h2>The full pipeline, end to end</h2>
+  <div class="cols" style="--n:2;flex:1;min-height:0;align-content:start">
+    <div class="todo-result" data-key="e2e-run"><b>RESULT PENDING: e2e-run</b> · the integrated <code>taster check</code> output on <code>examples/mandelbrot</code> with stages 2-8 on (screenshot or pasted text), and the same with <code>--no-llm</code>.</div>
+    <div class="todo-result" data-key="e2e-latency"><b>RESULT PENDING: e2e-latency</b> · wall-clock time of a full check (install + exercise + LLM calls) for Mandelbrot, vs the install-only check (0.4 s in sandbox).</div>
+    <div class="todo-result" data-key="cost-per-scan"><b>RESULT PENDING: cost-per-scan</b> · measured Haiku spend for one full project check (from <code>.taster-llm-usage.jsonl</code>): $ total, $ per package, tokens.</div>
+    <div class="todo-result" data-key="claims-summary"><b>RESULT PENDING: claims-summary</b> · across the fixtures: claims extracted, contradictions found, injection signals caught; LLM vs static extractor agreement.</div>
+    <div class="todo-result" data-key="jev-summary"><b>RESULT PENDING: jev-summary</b> · Jev headline in one line (e.g. agreement with rules, number sent to manual review) and the honest training-data caveat.</div>
+    <div class="todo-result" data-key="redteam"><b>RESULT PENDING: redteam</b> · Week-6 attacks table: injection README, require()-time attack, sleep / sandbox detection, trace tampering. For each: caught? patched?</div>
+  </div>
+</section>
+
+<!-- ============================== 23. LIMITATIONS ============================== -->
+<section class="slide" data-title="Limitations">
+  <div class="kicker">Honest limitations</div>
+  <h2>What it can't do yet, and what we attacked</h2>
+  <div class="cols" style="--n:2;flex:1;min-height:0;align-content:start">
+    <table>
+      <tr><th>Known weakness</th><th>Plan</th></tr>
+      <tr><td><strong>Trace tampering</strong>: the log sits in the one writable dir</td><td>stream the trace out of reach</td></tr>
+      <tr><td><strong>Env vars invisible</strong> to strace</td><td>sandbox env holds no secrets; decoy credentials</td></tr>
+      <tr><td><strong>WSL2 DNS</strong>: queries never leave, names not decoded</td><td>loopback stub resolver in the sandbox</td></tr>
+      <tr><td><strong>Evasion</strong>: sleep past the timeout, detect the sandbox</td><td>Week-6 attack; exercise run helps</td></tr>
+      <tr><td><strong>Dataset bias</strong>: samples mostly found by static rules</td><td>second label source (OSV MAL-)</td></tr>
+      <tr><td><strong>Private registries</strong>, git deps</td><td>refused today, clearly</td></tr>
+    </table>
+    <div style="display:flex;flex-direction:column;gap:0.6em;min-width:0">
+      <div class="card"><h3>Our rule: write weaknesses down</h3><ul><li>Each one is in <code>docs/STATUS.md</code>, not hidden.</li><li>A check that couldn't run is <strong>FAILED, never PASS</strong> (mutation-tested).</li></ul></div>
+      <div class="todo-result" data-key="redteam-limits"><b>RESULT PENDING: redteam-limits</b> · the two or three most important things the Week-6 attacks revealed, and which were patched vs left open.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 24. ROADMAP ============================== -->
+<section class="slide" data-title="Roadmap">
+  <div class="kicker">What's next</div>
+  <h2>Roadmap</h2>
+  <div class="cols c3 grow" style="align-content:start">
+    <div class="card host"><h3>Harden</h3><ul><li>Tamper-proof trace channel</li><li>Decoy credentials to keep malware talking</li><li>Neutral mount for node; minimal env</li></ul></div>
+    <div class="card sbx"><h3>Reach</h3><ul><li>Egress proxy: check single registry packages</li><li>Private registries without leaking tokens</li><li><code>--timeout</code> for big trees; a TUI</li></ul></div>
+    <div class="card llm"><h3>Learn</h3><ul><li>Bigger labeled evaluation (Datadog + OSV)</li><li>Retrain Jev on real misses, recalibrate</li><li>Cache verdicts by integrity hash (idea)</li></ul></div>
+  </div>
+  <p class="big">Goal: <strong>"approve this postinstall?"</strong> answered with evidence, in seconds, by someone who is not a security expert.</p>
+</section>
+
+<!-- ============================== 25. TEAM / Q&A ============================== -->
+<section class="slide title-slide" data-title="Team and questions">
+  <div class="kicker">Thank you</div>
+  <h1 style="font-size:3.4em">Questions?</h1>
+  <div class="accentbar"></div>
+  <div class="cols" style="--n:2;max-width:46em">
+    <div><h3>Team</h3><p><strong>Petr Novak</strong>: evaluation harness, malicious-sample dataset, Verdict contract</p><p><strong>Adam Trojak</strong>: <code>taster check</code>, demo project, LLM stages</p><p class="small muted">Built with Claude Code: Claude writes most code; we own design, decisions and verification.</p></div>
+    <div><h3>Credits</h3><ul class="small"><li>Datadog malicious-software-packages-dataset (Apache-2.0)</li><li>Microsoft MXC SDK, bubblewrap, strace</li><li>Anthropic Claude Haiku 5.5</li></ul></div>
+  </div>
+</section>
+
+<!-- ============================== BACKUP ============================== -->
+<section class="slide" data-title="Backup: Why not Docker?">
+  <div class="kicker">Backup · Q&amp;A</div>
+  <h2>Why not Docker?</h2>
+  <div class="cols" style="--n:2">
+    <ul>
+      <li><strong>Privilege:</strong> Docker needs a daemon, and membership in the <code>docker</code> group is effectively root. Researchers on shared clusters usually don't have it.</li>
+      <li><strong>Startup:</strong> no daemon, no image to build or pull; our whole 18-package install took 0.4 s inside the sandbox.</li>
+      <li><strong>Defaults:</strong> MXC denies network egress by default; containers get network unless you remove it.</li>
+    </ul>
+    <ul>
+      <li><strong>Same toolchain:</strong> we mount the user's own node read-only, so the sandbox runs the same npm they will.</li>
+      <li><strong>Portability:</strong> one SDK covers Linux, WSL2 and Apple Silicon macOS.</li>
+      <li><strong>Honest trade-off:</strong> a container or VM is a stronger wall against kernel exploits. MXC is the right latency/intrusiveness trade for a pre-install check.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="slide" data-title="Backup: Why not static analysis?">
+  <div class="kicker">Backup · Q&amp;A</div>
+  <h2>Why not just static analysis?</h2>
+  <div class="cols" style="--n:2">
+    <ul>
+      <li>Static tools <strong>guess</strong> from text. Obfuscation, minification, <code>eval</code>, native binaries and payloads downloaded at install time defeat them.</li>
+      <li>Syscalls are what the code <strong>did</strong>. To steal a key you must <code>open()</code> it; to send it you must <code>connect()</code>.</li>
+    </ul>
+    <ul>
+      <li>We still use static signals, cheaply: metadata (stage 2) and claims (stage 3) are <strong>features</strong>, not the verdict.</li>
+      <li>Fun fact: the Datadog dataset says most of its samples were found by <strong>static rules</strong>, so public benchmarks lean toward what static tools already catch. We report that bias.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="slide" data-title="Backup: Why Haiku, and cost">
+  <div class="kicker">Backup · Q&amp;A</div>
+  <h2>Why Haiku, and what does a scan cost?</h2>
+  <div class="cols" style="--n:2">
+    <ul>
+      <li>The LLM's job is <strong>extraction</strong> (what does this README say about network?), not judgment. A small fast model is enough.</li>
+      <li>The proposal asks for low cost and low latency. Haiku 5.5: <strong>$0.10 in / $0.50 out</strong> per million tokens.</li>
+      <li>Swappable: <code>TASTER_MODEL=claude-sonnet-5-5</code>. Works with <strong>no LLM at all</strong>.</li>
+    </ul>
+    <div>
+      <div class="card"><h3>Back-of-envelope (estimate)</h3><p class="small">One package, ~20K tokens of text in and ~2K out ≈ $0.002 + $0.001 ≈ <strong>$0.003</strong>. An 18-package project ≈ <strong>$0.05</strong> if every package is read.</p></div>
+      <div class="todo-result" data-key="cost-measured" style="margin-top:0.6em"><b>RESULT PENDING: cost-measured</b> · the measured cost per package and per project from the live runs, to replace the estimate.</div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-title="Backup: Latency">
+  <div class="kicker">Backup · Q&amp;A</div>
+  <h2>How fast is it?</h2>
+  <div class="cols" style="--n:2">
+    <ul>
+      <li>Install-time check of an 18-package project: <strong>0.4 s</strong> inside the sandbox (plus the downloads npm would do anyway).</li>
+      <li>Tracing only install scripts: <strong>~1.3x</strong>. Tracing all of npm was 4.7-7.7x; that's why we don't.</li>
+      <li>Rules and Jev: microseconds. Normalizing: proportional to what scripts did.</li>
+    </ul>
+    <ul>
+      <li>The LLM is the slow part (our smoke call: 1.6 s). Calls per package are independent, so they parallelize.</li>
+      <li>Clean packages with no scripts and nothing to say cost almost nothing.</li>
+    </ul>
+  </div>
+  <div class="todo-result" data-key="latency-measured"><b>RESULT PENDING: latency-measured</b> · measured end-to-end time with all stages on, per stage if available.</div>
+</section>
+
+<section class="slide" data-title="Backup: Evasion">
+  <div class="kicker">Backup · Q&amp;A</div>
+  <h2>What about malware that hides from sandboxes?</h2>
+  <div class="cols" style="--n:2">
+    <ul>
+      <li><strong>Sleep past the timeout / wait for a date:</strong> real. The exercise run gives a second chance; a timeout is reported, never a PASS.</li>
+      <li><strong>Detect the sandbox:</strong> the check itself (reading <code>/proc</code>, probing network) is visible as syscalls.</li>
+      <li><strong>Tamper with the trace:</strong> known gap; the planned fix streams the trace out of reach.</li>
+    </ul>
+    <ul>
+      <li><strong>Read env vars quietly:</strong> invisible to strace, so the sandbox env holds no secrets. Next: decoys.</li>
+      <li>We attack all of these ourselves (Week 6) and report what worked.</li>
+    </ul>
+  </div>
+  <div class="todo-result" data-key="redteam-evasion"><b>RESULT PENDING: redteam-evasion</b> · outcome of the sleep / sandbox-detection and trace-tampering attacks.</div>
+</section>
+
+<div class="controls" aria-label="Slide controls">
+  <button type="button" id="prev" aria-label="Previous slide">&larr;</button>
+  <span id="counter">1 / 1</span>
+  <button type="button" id="next" aria-label="Next slide">&rarr;</button>
+  <button type="button" id="theme" aria-label="Toggle light or dark theme">theme</button>
+</div>
+
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('section.slide'));
+  var counter = document.getElementById('counter');
+  var i = 0;
+  // Page numbers on every slide (also visible when printed).
+  slides.forEach(function (s, n) {
+    var p = document.createElement('div');
+    p.className = 'pageno';
+    p.textContent = (n + 1) + ' / ' + slides.length;
+    s.appendChild(p);
+  });
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach(function (s, k) { s.classList.toggle('active', k === i); });
+    counter.textContent = (i + 1) + ' / ' + slides.length + '  ' + (slides[i].getAttribute('data-title') || '');
+    if (history.replaceState) history.replaceState(null, '', '#' + (i + 1));
+  }
+  document.body.classList.add('deck');
+  var start = parseInt((location.hash || '').slice(1), 10);
+  show(isNaN(start) ? 0 : start - 1);
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    var k = e.key;
+    if (k === 'ArrowRight' || k === ' ' || k === 'PageDown' || k === 'ArrowDown') { e.preventDefault(); show(i + 1); }
+    else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowUp' || k === 'Backspace') { e.preventDefault(); show(i - 1); }
+    else if (k === 'Home') { e.preventDefault(); show(0); }
+    else if (k === 'End') { e.preventDefault(); show(slides.length - 1); }
+    else if (k === 't' || k === 'T') { toggleTheme(); }
+  });
+  function toggleTheme() {
+    var root = document.documentElement;
+    var dark = root.getAttribute('data-theme') ? root.getAttribute('data-theme') === 'dark'
+      : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  }
+  document.getElementById('prev').addEventListener('click', function () { show(i - 1); });
+  document.getElementById('next').addEventListener('click', function () { show(i + 1); });
+  document.getElementById('theme').addEventListener('click', toggleTheme);
+  window.addEventListener('hashchange', function () {
+    var n = parseInt((location.hash || '').slice(1), 10);
+    if (!isNaN(n) && n - 1 !== i) show(n - 1);
+  });
+})();
+</script>
+</body>
+</html>
