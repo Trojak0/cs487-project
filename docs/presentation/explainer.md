@@ -233,7 +233,7 @@ TASTER has only two runtime dependencies (`@microsoft/mxc-sdk`, `@anthropic-ai/s
 
 Principle: install scripts are enabled **on purpose**, because the sandbox, not npm's approval list, is the safety boundary.
 
-**Known gaps (say them before someone else does):** the trace file sits in the one writable directory, so a script can tamper with it. The red team proved it (deleting the log made the install SAFE); detection is now built (RT-7: `TRACE_MISSING` / `TRACE_TAMPERED`) but not yet wired into `taster check`, and prevention (streaming the trace to the host) is designed, not built. `/home` is visible read-only because the nvm-installed node is mounted from there. Environment-variable reads are invisible to strace (mitigation: the sandbox environment holds no real secrets, and scripts now get obviously fake decoy credentials).
+**Known gaps (say them before someone else does):** the trace file sits in the one writable directory, so a script can tamper with it. The red team proved it (deleting the log made the install SAFE); detection is now built and wired into `taster check` (RT-7: `TRACE_MISSING` / `TRACE_TAMPERED`; deleting or truncating the trace now gives BLOCKED), and prevention (streaming the trace to the host) is designed, not built. `/home` is visible read-only because the nvm-installed node is mounted from there. Environment-variable reads are invisible to strace (mitigation: the sandbox environment holds no real secrets, and scripts now get obviously fake decoy credentials).
 
 ### Prompt injection
 

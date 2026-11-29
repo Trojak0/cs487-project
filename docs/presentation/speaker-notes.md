@@ -138,7 +138,7 @@ That is 10:00 exactly, so trim, don't add. The split follows who built what (Pet
 **26. We attacked our own tool**
 - Read the headline: claims can be lied about; behavior can't.
 - 21 attacks. Seven patched with tests (name RT-1 and RT-5: the model *chose* not to call the malicious function, so the template sweep now runs after it). Six resisted; the fake audit backfired into a contradiction.
-- Open, honestly: sandbox detection and date gates (nothing observed, nothing to judge), and trace tampering is detected but not yet wired into `taster check`.
+- Open, honestly: sandbox detection and date gates (nothing observed, nothing to judge), and trace tampering is detected (BLOCKED in `taster check`) but not yet prevented.
 
 **27. Limitations**
 - Pick two: trace tampering and evasion. Every weakness is written down in `docs/STATUS.md` on purpose.

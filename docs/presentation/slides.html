@@ -849,7 +849,7 @@ body.deck .controls { display: flex; }
       <li>paraphrased injection (no regex catches it)</li>
       <li>payload past 24 KB, minified, or in a deep file: claims blind, behavior still caught it</li>
       <li>sandbox detection (<code>TracerPid</code>), date gate, <code>Date.now()</code> check: nothing observed → ALLOW</li>
-      <li>trace prevention; RT-7 not yet wired into <code>taster check</code></li>
+      <li>trace prevention (detection RT-7 is wired into <code>taster check</code>: tampering → BLOCKED)</li>
       <li>DNS via plain <code>write()</code>; native code</li></ul></div>
   </div>
   <div class="footer"><span>Source: <code>docs/findings-redteam.md</code>, <code>docs/live-runs/redteam-{before,after}.md</code> · tests 337 → 351 · $0.0175</span><span>Harmless fixtures: RFC 5737 addresses, <code>.invalid</code> names</span></div>
@@ -872,7 +872,7 @@ body.deck .controls { display: flex; }
     </table>
     <div style="display:flex;flex-direction:column;gap:0.6em;min-width:0">
       <div class="card"><h3>Our rule: write weaknesses down</h3><ul><li>Each one is in <code>docs/STATUS.md</code>, not hidden.</li><li>A check that couldn't run is <strong>FAILED, never PASS</strong> (mutation-tested).</li></ul></div>
-      <div class="result" data-key="redteam-limits"><span class="rk">Red team says</span>1. <strong>Trace tampering works</strong>: deleting the log made the install SAFE. Detection patched (RT-7: TRACE_MISSING / TRACE_TAMPERED, not yet wired into <code>taster check</code>); prevention open. 2. <strong>Nothing observed → ALLOW</strong>: sandbox detection (<code>TracerPid</code>) and a date gate stay hidden. 3. <strong>Payloads the claims bundle skips</strong> (minified, past 24 KB, deep file): behavior still caught them.</div>
+      <div class="result" data-key="redteam-limits"><span class="rk">Red team says</span>1. <strong>Trace tampering works</strong>: deleting the log made the install SAFE. Detection patched and wired into <code>taster check</code> (RT-7: TRACE_MISSING / TRACE_TAMPERED → BLOCKED); prevention open. 2. <strong>Nothing observed → ALLOW</strong>: sandbox detection (<code>TracerPid</code>) and a date gate stay hidden. 3. <strong>Payloads the claims bundle skips</strong> (minified, past 24 KB, deep file): behavior still caught them.</div>
     </div>
   </div>
 </section>
@@ -973,7 +973,7 @@ body.deck .controls { display: flex; }
     <ul>
       <li><strong>Sleep past the timeout / wait for a date:</strong> real. Package timers are fast-forwarded; a timeout is reported, never a PASS.</li>
       <li><strong>Detect the sandbox:</strong> real, and <strong>open</strong>. <code>TracerPid</code> cannot be hidden from a ptrace tracer; the <code>/proc</code> reads are traced but look like noise today.</li>
-      <li><strong>Tamper with the trace:</strong> detected by RT-7 (not yet wired into <code>taster check</code>); prevention, streaming the trace out of reach, is designed.</li>
+      <li><strong>Tamper with the trace:</strong> detected by RT-7 and wired into <code>taster check</code> (delete or truncate → BLOCKED); prevention, streaming the trace out of reach, is designed.</li>
     </ul>
     <ul>
       <li><strong>Read env vars quietly:</strong> invisible to strace, so scripts now get obviously fake decoy credentials (RT-6).</li>
