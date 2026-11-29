@@ -2,20 +2,25 @@
 // taster: check a project's dependencies BEFORE they ever run on your machine.
 //
 //   taster check [dir]        run before `npm i`; exit 0 means it is safe to install
-//   taster check --json       machine-readable result (for CI)
+//   taster check --json       machine-readable result (for CI), every stage's output included
+//   taster check --no-llm     no model calls: static claims, template test programs (offline, free)
+//   taster check --fast       skip stage 4 (install-time check only)
+//   taster check --deep       LLM claims for every installed package, not only direct and scripted ones
 //
-// What `check` does, in order:
-//   1. Pin the dependency tree (the project's package-lock.json, or one resolved now). Host, no scripts.
-//   2. Download every tarball into a scratch cache, verified against the lockfile hashes. Host, no scripts.
-//   3. `npm ci --offline` inside the MXC sandbox with install scripts ON, each script traced with strace.
-//   4. Normalize the trace into Evidence and judge it with the rules (src/verdict/verdict.js).
-// Exit codes: 0 PASS, 1 BLOCKED (malicious), 2 REVIEW (suspicious), 3 FAILED (we could not check it).
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+// What `check` does (src/pipeline/pipeline.js runs it; docs/design-taster-check.md explains it):
+//   1. Pin and download the tree on the host (no scripts), `npm ci --offline` in the MXC sandbox with install
+//      scripts ON and traced; normalize the trace (6) and judge it with the rules (8a).
+//   2. Metadata checks on every installed package (typosquats, manifest tricks).
+//   3. Claims: what each package SAYS it does (LLM for direct + scripted packages, static otherwise).
+//   4. Exercise each direct dependency in the sandbox: require() it, then call its API (template + LLM program).
+//   7. Compare each package's claims with what it actually did.
+//   8b. Jev, the learned judge, with the explainable rules as its floor.
+// Exit codes: 0 PASS, 1 BLOCKED (malicious), 2 REVIEW (read the findings), 3 FAILED (we could not check it).
+import { realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installPackage } from '../install/install.js';
-import { normalizeTrace } from '../trace/normalize.js';
-import { judge } from '../verdict/verdict.js';
+import { checkProject } from '../pipeline/pipeline.js';
+import { asciiJson } from '../metadata/cli.js';
 
 export const EXIT = { PASS: 0, BLOCKED: 1, REVIEW: 2, FAILED: 3 };
 
@@ -26,12 +31,11 @@ export const printable = (s) => String(s).replace(/[^\x20-\x7e]/g, (c) => `\\x${
 const tty = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code) => (s) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
 const red = paint('1;31'), green = paint('1;32'), yellow = paint('1;33'), dim = paint('2'), bold = paint('1');
-const VERDICT_COLOR = { MALICIOUS: red, SUSPICIOUS: yellow, SAFE: green };
 
 /**
- * Decide the overall outcome. Kept separate and pure so the "never PASS a broken check" rule is testable.
- * A malicious finding wins even if the install then failed (malware often breaks the install it rides on).
- * Otherwise any failure to install or trace is FAILED, never PASS: no evidence is not evidence of safety.
+ * The install-only outcome (stages 1, 6, 8a). Kept, pure and tested, because it is the floor the full
+ * pipeline's combineOutcome() extends: a malicious finding wins even if the install then failed (malware often
+ * breaks the install it rides on), and any failure to install or trace is FAILED, never PASS.
  */
 export function outcome({ installError, traced, verdict }) {
   if (verdict?.verdict === 'MALICIOUS') return 'BLOCKED';
@@ -55,87 +59,182 @@ export function findingsByScript(scriptsRun, findings) {
   return rows;
 }
 
-async function check(dir, { json }) {
+// ---- rendering (pure, so a test can check it) ----------------------------------------------------------------
+const SHORT = { SAFE: 'SAFE', SUSPICIOUS: 'SUSP', MALICIOUS: 'MAL' };
+const SEV = { HIGH: 0, MEDIUM: 1, LOW: 2, INFO: 3 };
+const worstSeverity = (fs) => (fs ?? []).reduce((w, f) => (w === null || SEV[f.severity] < SEV[w] ? f.severity : w), null);
+const sevShort = (s) => ({ HIGH: 'HIGH', MEDIUM: 'MED', LOW: 'LOW' }[s] ?? 'ok');
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
+const color = (s, text) => (/^(MAL|BLOCK|HIGH)/.test(s) ? red(text) : /^(SUSP|MED|MANUAL|REVIEW|FAIL)/.test(s) ? yellow(text) : text);
+
+/** Metadata findings worth a column: LOW and above (INFO, like "has an install script", is a fact, not a finding). */
+const metaFindings = (p) => (p.metadata?.findings ?? []).filter((f) => f.severity !== 'INFO');
+
+/** The per-package table cells. Exported for tests. */
+export function packageRow(p) {
+  const install = p.scriptsRan.length ? SHORT[p.rules?.install?.verdict] ?? '?' : '-';
+  let exercise = '-';
+  if (p.exercise.skipped === '--fast') exercise = 'skipped';
+  else if (p.exercise.runs.length) {
+    const load = p.exercise.runs.find((r) => r.kind === 'load');
+    const api = p.exercise.runs.filter((r) => r.kind === 'api');
+    const apiWorst = api.reduce((w, r) => (!r.verdict ? 'FAIL' : w === 'FAIL' ? w : (['SAFE', 'SUSP', 'MAL'].indexOf(SHORT[r.verdict.verdict]) > ['SAFE', 'SUSP', 'MAL'].indexOf(w) ? SHORT[r.verdict.verdict] : w)), 'SAFE');
+    exercise = `${load?.verdict ? SHORT[load.verdict.verdict] : 'FAIL'}/${api.length ? apiWorst : '-'}${api.some((r) => r.generator === 'llm') ? '+llm' : ''}`;
+  }
+  const metadata = sevShort(worstSeverity(metaFindings(p)));
+  const claims = `${p.claims?.extractor ?? 'none'} ${sevShort(worstSeverity(p.comparison?.findings))}`;
+  const jev = p.jev ? `${p.jev.decision === 'MANUAL_REVIEW' ? 'REVIEW' : p.jev.decision} ${p.jev.pMalicious.toFixed(2)}` : 'none';
+  const kind = p.group === 'devDependencies' ? ' (dev)' : p.direct ? ' (dep)' : '';
+  return { name: `${printable(p.name)}@${printable(p.version)}${kind}`, install, exercise, metadata, claims, jev };
+}
+
+/** Does this package need a details section? Any finding from any stage, or a Jev decision other than ALLOW. */
+export function hasFindings(p) {
+  return Boolean(p.rules?.install?.findings.length || p.exercise.runs.some((r) => !r.verdict || r.verdict.findings.length || r.error)
+    || p.comparison?.findings.length || metaFindings(p).some((f) => f.severity !== 'LOW') || (p.jev && p.jev.decision !== 'ALLOW'));
+}
+
+const fmtFinding = (f) => `[${f.severity}] ${f.rule}: ${printable(clip(String(f.summary), 220))}`;
+const secs = (ms) => `${((ms ?? 0) / 1000).toFixed(1)}s`;
+
+/**
+ * The whole human-readable report, as lines.
+ * @param {Object} r  the report from checkProject()
+ * @param {{ fast?: boolean }} [o]
+ */
+export function renderReport(r, o = {}) {
+  const out = [];
+  const log = (s = '') => out.push(s);
+  const inst = r.install;
+  log(`\n${inst.packages} packages installed (stage 1 took ${secs(r.timings.install)}), lockfile sha256 ${r.project.sha256.slice(0, 12)}...`);
+  if (!inst.scriptsRun.length) log('No install scripts ran, so nothing executed at install time.');
+  else log(`${inst.scriptsRun.length} install script(s) ran: ${inst.scriptsRun.map((s) => printable(`${s.package ?? 'unknown'} ${s.event ?? ''}`.trim())).join(', ')}`);
+  if (inst.verdict) log(`Install-time rules verdict for the whole tree (stages 1+6+8a, what \`taster check --fast\` decides on): ${color(SHORT[inst.verdict.verdict], inst.verdict.verdict)}`);
+
+  // Install-script findings that belong to no installed package: 'lifecycle:unknown', or the project's own scripts.
+  const owned = new Set(r.packages.flatMap((p) => (p.scriptNames ?? [p.name]).flatMap((n) => p.scriptsRan.map((e) => `lifecycle:${n}:${e}`))));
+  const loose = (inst.verdict?.findings ?? []).filter((f) => !owned.has(f.origin));
+  if (loose.length) {
+    log(bold('\nInstall-script findings not tied to an installed package:'));
+    for (const f of loose) log(`  ${printable(f.origin)}  ${fmtFinding(f)}`);
+  }
+
+  if (r.packages.length) {
+    const rows = r.packages.map(packageRow);
+    const head = { name: 'PACKAGE', install: 'INSTALL', exercise: 'EXERCISE', metadata: 'META', claims: 'CLAIMS/CMP', jev: 'JEV p' };
+    const cols = ['name', 'install', 'exercise', 'metadata', 'claims', 'jev'];
+    const width = Object.fromEntries(cols.map((c) => [c, Math.min(c === 'name' ? 44 : 16, Math.max(head[c].length, ...rows.map((x) => x[c].length)))]));
+    const line = (x, paintIt) => cols.map((c) => { const v = clip(x[c], width[c]).padEnd(width[c]); return paintIt && c !== 'name' ? color(x[c], v) : v; }).join('  ').trimEnd();
+    log('');
+    log(bold(line(head, false)));
+    for (const x of rows) log(line(x, true));
+    log(dim('  INSTALL: rules on its own install scripts (- none ran). EXERCISE: load run (require) / API programs (+llm: a model-written one too).'));
+    log(dim('  META: worst metadata finding. CLAIMS/CMP: extractor and worst claims-vs-behavior finding. JEV: decision and p(malicious).'));
+  }
+
+  const detailed = r.packages.filter(hasFindings);
+  for (const p of detailed) {
+    log(bold(`\n${printable(p.name)}@${printable(p.version)}`) + dim(`  ${p.direct ? (p.group ?? 'dependency') : 'transitive'}${p.scriptsRan.length ? `; ran ${p.scriptsRan.join(', ')}` : ''}`));
+    if (p.rules?.install?.findings.length) {
+      log(`  install    rules ${p.rules.install.verdict}`);
+      for (const f of p.rules.install.findings) log(`             ${fmtFinding(f)}`);
+    }
+    for (const run of p.exercise.runs) {
+      const label = run.kind === 'load' ? 'load run (require)' : `${run.generator} API program${run.model ? ` (${printable(run.model)})` : ''}`;
+      const v = run.verdict ? run.verdict.verdict : `NO EVIDENCE${run.error ? `: ${printable(run.error)}` : ''}`;
+      const advisory = run.kind === 'api' && run.verdict?.verdict === 'SUSPICIOUS' ? dim('  (reported; only MALICIOUS decides for an API run)') : '';
+      if (!run.verdict || run.verdict.findings.length) {
+        log(`  exercise   ${label}: ${v}${advisory}`);
+        for (const f of run.verdict?.findings ?? []) log(`             ${fmtFinding(f)}`);
+      }
+    }
+    for (const n of p.exercise.notes ?? []) log(dim(`  exercise   note: ${printable(clip(n, 200))}`));
+    if (p.comparison?.findings.length) {
+      log(`  compare    claims (${p.claims?.extractor ?? 'none'}) vs behavior`);
+      for (const f of p.comparison.findings) log(`             ${fmtFinding(f)}`);
+    }
+    const mf = metaFindings(p);
+    if (mf.length) {
+      log('  metadata');
+      for (const f of mf) log(`             ${fmtFinding(f)}`);
+    }
+    if (p.jev) {
+      const reasons = p.jev.explanation.slice(0, 3).map((e) => `${e.name} ${e.contribution >= 0 ? '+' : ''}${e.contribution.toFixed(2)}`).join(', ');
+      log(`  jev        ${p.jev.decision} (p=${p.jev.pMalicious.toFixed(3)}; rules ${p.jev.rules.verdict})${reasons ? dim(`  top: ${reasons}`) : ''}`);
+      for (const n of p.jev.notes.filter((x) => /^(override|placeholder weights: Jev says)/.test(x))) log(dim(`             ${printable(clip(n, 220))}`));
+    }
+  }
+
+  if (r.reasons.length) {
+    log(bold('\nWhy:'));
+    for (const x of r.reasons) log(`  ${color(x.outcome, x.outcome.padEnd(7))}  stage ${x.stage.padEnd(8)} ${x.package ? `${printable(x.package)}: ` : ''}${printable(clip(x.why, 200))}`);
+  }
+
+  if (inst.error) {
+    log(`\ninstall error: ${printable(inst.error)}`);
+    if (inst.stderrTail) log(dim(printable(inst.stderrTail).replace(/\\x0a/g, '\n')));
+  }
+  for (const n of [...(inst.verdict?.notes ?? []), ...inst.warnings, ...r.notes]) log(dim(`note: ${printable(clip(n, 300))}`));
+
+  const t = r.timings;
+  log(dim(`\ntime: install ${secs(t.install)}, metadata ${secs(t.metadata)}, claims ${secs(t.claims)}, exercise ${secs(t.exercise)} (claims and exercise overlap), compare ${secs(t.compare)}, jev ${secs(t.jev)}; total ${secs(t.total)}`));
+  log(dim(`LLM: ${r.llm.calls.length} call(s), $${r.llm.usd.toFixed(4)} (ledger delta $${r.llm.ledgerUsd.toFixed(4)})`));
+  log(dim(`report: ${printable(join(r.workDir, 'report.json'))}`));
+  if (o.fast) log(dim('limit: --fast checks what runs at INSTALL time only; code that misbehaves when imported was not exercised.'));
+  else log(dim('limit: only direct dependencies are exercised, with made-up arguments; time-, environment- or sandbox-gated behavior can stay hidden.'));
+  const headline = {
+    PASS: green(`RESULT: PASS     nothing suspicious at install time${o.fast ? '' : ' or on require()'}. Safe to run: npm ci`),
+    BLOCKED: red('RESULT: BLOCKED  a dependency behaved maliciously. Do not install.'),
+    REVIEW: yellow('RESULT: REVIEW   something needs a person: read the findings above before installing.'),
+    FAILED: red('RESULT: FAILED   the check could not complete, so this is NOT a pass.'),
+  }[r.outcome];
+  log(`\n${headline}`);
+  return out;
+}
+
+async function check(dir, { json, llm, fast, deep }) {
   const projectDir = resolve(dir);
   const log = (s = '') => { if (!json) console.log(s); };
   log(bold(`TASTER check: ${printable(projectDir)}`));
-  log(dim('Installing the whole dependency tree inside the sandbox (offline, install scripts traced)...'));
 
-  let result;
+  let report;
   try {
-    result = await installPackage({ source: { kind: 'project', dir: projectDir } });
+    report = await checkProject(projectDir, { llm, fast, deep, progress: (l) => log(dim(l)) });
   } catch (e) {
     // Preparation failed (no package.json, unsupported dependency source, download failed...).
     const message = e instanceof Error ? e.message : String(e);
-    if (json) console.log(JSON.stringify({ outcome: 'FAILED', error: message }, null, 2));
+    if (json) console.log(asciiJson({ outcome: 'FAILED', error: message }));
     else console.log(`\n${red('RESULT: FAILED')}  could not prepare the install: ${printable(message)}`);
     return EXIT.FAILED;
   }
 
-  const workDir = dirname(result.installDir);
-  let evidence = null, verdict = null;
-  if (result.trace) {
-    evidence = normalizeTrace(readFileSync(result.trace, 'utf8'), {
-      lifecycle: result.lifecycle, traceScope: 'scripts', scriptsRun: result.scriptsRun, workDir,
-      installDir: result.installDir, nodePrefix: dirname(dirname(process.execPath)), source: 'install',
-    });
-    verdict = judge(evidence);
-    writeFileSync(join(workDir, 'evidence.json'), JSON.stringify(evidence, null, 2));
-    writeFileSync(join(workDir, 'verdict.json'), JSON.stringify(verdict, null, 2));
-  }
-  const result_ = outcome({ installError: result.error, traced: Boolean(result.trace), verdict });
-
   if (json) {
-    console.log(JSON.stringify({
-      outcome: result_, project: result.package, packages: result.installedPackages.length,
-      scriptsRun: result.scriptsRun, verdict, error: result.error ?? null, warnings: result.warnings, workDir,
-    }, null, 2));
-    return EXIT[result_];
+    // The install-only fields keep their old names and meaning (packages is a count, verdict is the whole
+    // project's rules verdict), so existing CI scripts keep working; every stage's output is added beside them.
+    console.log(asciiJson({
+      outcome: report.outcome, reasons: report.reasons, project: report.project, packages: report.install.packages,
+      scriptsRun: report.install.scriptsRun, verdict: report.install.verdict, error: report.install.error,
+      warnings: report.install.warnings, workDir: report.workDir,
+      packageReports: report.packages, timings: report.timings, llm: report.llm, notes: report.notes,
+      options: { llm, fast, deep },
+    }));
+    return EXIT[report.outcome];
   }
-
-  const versions = new Map();
-  for (const p of result.installedPackages) versions.set(p.name, [...(versions.get(p.name) ?? []), p.version]);
-  const label = (row) => {
-    if (!row.package) return `${row.origin} (could not tell which package)`;
-    const v = versions.get(row.package)?.join(', ') ?? (row.package === result.package.name ? `${result.package.version}, your project` : '?');
-    return `${row.package}@${v} ${row.event}`;
-  };
-
-  log(`\n${result.installedPackages.length} packages installed in ${(result.run.durationMs / 1000).toFixed(1)}s, lockfile sha256 ${result.package.sha256.slice(0, 12)}...`);
-  const rows = findingsByScript(result.scriptsRun, verdict?.findings ?? []);
-  if (rows.length === 0) log('No install scripts ran, so nothing executed at install time.');
-  else log(`${result.scriptsRun.length} install script(s) ran:`);
-  for (const row of rows) {
-    const worst = row.findings.some((f) => f.severity === 'HIGH') ? 'MALICIOUS' : row.findings.length ? 'SUSPICIOUS' : 'SAFE';
-    log(`  ${VERDICT_COLOR[worst](worst.padEnd(10))} ${printable(label(row))}`);
-    for (const f of row.findings) {
-      log(`      [${f.severity}] ${f.rule}: ${printable(f.summary)}`);
-    }
-  }
-  for (const n of [...(verdict?.notes ?? []), ...result.warnings]) log(dim(`  note: ${printable(n)}`));
-  if (result.error) {
-    log(`\ninstall error: ${printable(result.error)}`);
-    const tail = result.output.stderr.trim().split('\n').slice(-6).join('\n');
-    if (tail) log(dim(printable(tail).replace(/\\x0a/g, '\n')));
-  }
-
-  log(dim(`\nevidence: ${printable(join(workDir, 'evidence.json'))}`));
-  log(dim('limit: this checks what runs at INSTALL time. Code that only misbehaves when imported is not exercised yet (stage 4).'));
-  const headline = {
-    PASS: green('RESULT: PASS     nothing suspicious ran at install time. Safe to run: npm ci'),
-    BLOCKED: red('RESULT: BLOCKED  a dependency behaved maliciously at install time. Do not install.'),
-    REVIEW: yellow('RESULT: REVIEW   suspicious install-time behavior. Read the findings before installing.'),
-    FAILED: red('RESULT: FAILED   the check could not complete, so this is NOT a pass.'),
-  }[result_];
-  log(`\n${headline}`);
-  return EXIT[result_];
+  for (const line of renderReport(report, { fast })) console.log(line);
+  return EXIT[report.outcome];
 }
 
 function usage() {
-  console.log(`usage: taster check [project-dir] [--json]
+  console.log(`usage: taster check [project-dir] [--json] [--no-llm] [--fast] [--deep]
 
   Installs the project's whole dependency tree inside a sandbox with no network, records what every
-  install script does, and judges it. Run it before npm install.
+  install script does, loads and calls each direct dependency in the same sandbox, compares what each
+  package says it does with what it did, and judges it. Run it before npm install.
+
+  --json     machine-readable result with every stage's output
+  --no-llm   no model calls (static claims, template test programs); also the default without an API key
+  --fast     install-time check only (skip loading and calling the dependencies)
+  --deep     model-extracted claims for every installed package, not only direct and scripted ones
 
   exit codes: 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED`);
 }
@@ -143,9 +242,11 @@ function usage() {
 async function main(argv) {
   const [cmd, ...rest] = argv;
   if (cmd !== 'check') { usage(); return cmd === undefined || cmd === '--help' || cmd === '-h' ? 0 : EXIT.FAILED; }
-  const json = rest.includes('--json');
+  const known = new Set(['--json', '--no-llm', '--fast', '--deep']);
+  const unknown = rest.filter((a) => a.startsWith('--') && !known.has(a));
+  if (unknown.length) { usage(); console.log(`\nunknown option: ${printable(unknown.join(' '))}`); return EXIT.FAILED; }
   const dir = rest.find((a) => !a.startsWith('--')) ?? '.';
-  return check(dir, { json });
+  return check(dir, { json: rest.includes('--json'), llm: !rest.includes('--no-llm'), fast: rest.includes('--fast'), deep: rest.includes('--deep') });
 }
 
 // Run only when executed directly (tests import the pure helpers above).

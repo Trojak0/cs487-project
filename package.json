@@ -19,6 +19,8 @@
     "demo:exercise": "node src/exercise/demo.js",
     "demo:check": "node src/cli/taster.js check examples/mandelbrot",
     "demo:check-hostile": "node src/cli/demo-hostile-project.js",
+    "demo:check-require": "node src/cli/demo-hostile-project.js --fixture=require-time-pkg",
+    "demo:check-injection": "node src/cli/demo-hostile-project.js --fixture=injection-readme-pkg",
     "probe:ptrace": "node src/sandbox/ptrace-probe.js",
     "test": "node --test test/*.test.js",
     "bench:trace": "node src/bench/trace-overhead.js",
