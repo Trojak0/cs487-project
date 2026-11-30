@@ -50,6 +50,15 @@ Reported for every model: log loss, Brier score, the confusion at the shipped th
 - Thresholds (0.05, 0.90) and the criteria numbers above were chosen as defensible, not tuned. They are fixed.
 - We do not tune rules on the 30 drawn samples (CLAUDE.md, eval rule). Any pattern the model finds is a lead for a fresh draw, not a rule change.
 
+## Clarifications written before the first training run
+
+These fill in details the plan left open. They change no threshold and no criterion.
+
+- **Model detail.** Features constant across all 39 rows are dropped (this uses no labels). Each feature is standardized with the training fold's mean and spread only (a spread of 0 is treated as 1). Logistic regression with the penalty `lambda/2 * ||w||^2` on the weights and none on the intercept, fitted by Newton's method. `lambda` comes from the grid {0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30}, chosen by a 5-fold stratified inner cross-validation (folds assigned by rank within class, no randomness) on the training fold only; a tie goes to the larger `lambda`. No second calibration step.
+- **Criterion 3 counting.** "Moved out of ALLOW" means the learned probability is above 0.05. The 7 uncredited rows are the malicious rows with `blamed = false`; the 16 clean-pass rows are the benign rows whose pipeline outcome is PASS.
+- **Criterion 4 statistic.** `T = rescued/|uncredited| - pushed/|clean pass|`, recomputed under each label shuffle with the same definitions applied to the shuffled labels. The shuffles use a seeded generator (seed `taster-jev-2026-11`). The one-sided p-value is `(1 + #{shuffled T >= real T}) / (200 + 1)` and must be below 0.05.
+- **Both models are run once on the real rows.** The primary (behavior-only) model decides the criteria. The diagnostic (with `meta_*`) is reported next to it and counted for nothing.
+
 ## Deviations
 
 (none yet)
