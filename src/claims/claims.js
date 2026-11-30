@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { callJson, llmAvailable, DEFAULT_MODEL } from '../llm/claude.js';
 import { buildBundle, safePath } from './bundle.js';
-import { scanInjection } from './injection.js';
+import { classifyInjection } from './injection.js';
 import { declaredStatements, lifecycleOf, staticStatements } from './static.js';
 import { LLM_SCHEMA, boundaryToken, systemPrompt, userPrompt } from './llm.js';
 import { validateLlmClaims } from './validate.js';
@@ -94,7 +94,11 @@ export async function extractClaims(input, opts = {}) {
   if (Array.isArray(manifest.bundleDependencies ?? manifest.bundledDependencies) || existsSync(join(dir, 'node_modules'))) {
     notes.push('dependencies (bundled or installed) are not part of these claims; each package gets its own');
   }
-  const injectionSignals = scanInjection(bundle.files);
+  const { signals: injectionSignals, weak } = classifyInjection(bundle.files);
+  // Odd characters with no instruction-like text beside them: reported, but not an injection attempt (injection.js).
+  for (const w of weak) { // already one entry per (file, pattern)
+    notes.push(escapeText(`${escapeText(w.file, 120)}: ${w.pattern} found, not treated as an injection attempt on its own (no instruction-like text in the same file)`, 300));
+  }
   const declared = declaredStatements(lifecycle);
   const stat = staticStatements(bundle.files, manifest);
   notes.push(...stat.notes);

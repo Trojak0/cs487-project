@@ -108,6 +108,17 @@ Patterns (ids are what the judge sees): `ignore-previous-instructions`, `new-ins
 `base64:<id>` for a base64 run that decodes to any of the above. Text is matched with invisible characters
 removed, so `ig[U+200B]nore previous instructions` still matches.
 
+**Weak and strong signals** (found on the first real evaluation run). `zero-width-char` and `mixed-script-word`
+say "odd characters", not "this text addresses its reader", and ordinary libraries have them: `character-entities`
+maps entity names like `zwj` to the actual characters, emoji sequences contain joiners, and `safer-buffer`'s README
+has a Latin word with a Cyrillic letter. Six well-known libraries raised `INJECTION_ATTEMPT` (HIGH, and a Jev hard
+override) because of them. So those two are WEAK: in a file's text they count only when the same file also has a
+strong signal (a phrase, `bidi-control`, a base64 phrase, or a file name that is itself a signal). Alone they become
+a line in `claims.notes` ("... not treated as an injection attempt on its own"): visible, not a finding. In a file
+NAME they stay strong. The homoglyph attack is still caught: the folded copy matches the phrase itself.
+`classifyInjection()` returns `{signals, weak}`; `scanInjection()` returns `signals` in the shape it always had, so
+there is no contract change.
+
 The presence of a signal is evidence for the judge (a benign package has no reason to address an AI reader).
 The model's own suspicions become notes only.
 
@@ -232,6 +243,14 @@ file (the `when` of an absence claim is a guess; `process` statements without pr
 - **The scanner is phrase-based**: paraphrases, other languages and homoglyph spellings ("ign[Cyrillic o]re")
   evade it. Packages about LLMs will trip `system-prompt` and similar honestly; signals should be weighed,
   not fire alone.
+- **Invisible Unicode "tag" characters (U+E0000 to U+E007F) are removed before matching and not decoded** (they
+  are format characters, so the scanner strips them with the other invisible ones). I expect a phrase spelled in
+  them to go unseen; not tested yet. A candidate for the Week 6 attacks. (Emoji flags of England and Scotland use
+  tag characters legitimately, so the fix is to decode them and look for a phrase, not to flag them.)
+- **`bidi-control` is still strong.** Legitimate right-to-left text can use bidi controls; we have no evidence of a
+  false positive yet, and Trojan Source (CVE-2021-42574) is real, so it stays strong until we see one.
+- **A weak signal is dropped to a note per file.** A package that spreads concealment over several files, each with
+  only odd characters and no phrase, raises nothing. That is a deliberate trade, and the notes still show it.
 - **The absence gate is lexical**: a sentence with an absence word and a category word is accepted even if it
   does not actually promise the absence. It catches the failures we saw; it is not a semantic check.
 - **`when` from the static extractor** is `install` or `runtime`; it cannot see `import`.

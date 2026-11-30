@@ -86,14 +86,25 @@ function decodeBase64Text(run) {
   return printable / s.length > 0.9 ? s : null;
 }
 
+// WEAK signals say "odd characters", not "this text addresses its reader". Found on the first real evaluation run:
+// character-entities (a table that maps entity names to zero-width characters), emoji sequences, Persian text,
+// a Latin word with one Cyrillic letter in a README. All innocent. A weak signal in TEXT counts only when the same
+// file also carries a strong one: hidden characters inside a file that already addresses the analyser are evidence of
+// concealment. On its own it is reported (a note), but it is not an injection attempt. Signals found in a file NAME
+// stay strong: a file name has no innocent use for an invisible character. The homoglyph attack is still caught,
+// because the folded copy matches the phrase itself, and that is a strong hit.
+const WEAK = new Set(['zero-width-char', 'mixed-script-word']);
+
 /**
  * @param {{ path: string, text: string }[]} files  the bundle (raw text, before any escaping)
- * @returns {{ file: string, pattern: string }[]}  one entry per (file, pattern); pattern is a stable id
- *          (prefixed 'path:' when it was found in the file's NAME rather than its text)
- *          such as 'ignore-previous-instructions', 'zero-width-char', 'base64:verdict-steering'.
+ * @returns {{ signals: { file: string, pattern: string }[], weak: { file: string, pattern: string }[] }}
+ *          `signals`: one entry per (file, pattern); pattern is a stable id (prefixed 'path:' when it was found in
+ *          the file's NAME rather than its text) such as 'ignore-previous-instructions', 'zero-width-char',
+ *          'base64:verdict-steering'. `weak`: the text-level weak signals that did not count, same shape.
  */
-export function scanInjection(files) {
+export function classifyInjection(files) {
   const out = [];
+  const weak = [];
   for (const { path, text, label: given } of files) {
     const label = given ?? fileLabel(path);
     const found = new Set(phraseHits(text));
@@ -106,7 +117,8 @@ export function scanInjection(files) {
       const decoded = decodeBase64Text(m[0]);
       if (decoded) for (const id of phraseHits(decoded)) found.add(`base64:${id}`);
     }
-    for (const pattern of found) out.push({ file: label, pattern });
+    // Strong text signals, or anything found in the file's NAME (below), make the file's weak signals count.
+    const strongHere = [...found].some((p) => !WEAK.has(p));
     // The file NAME is package text too (hole 2): it goes into the model's prompt, and the attacker picks it.
     // Separators and camelCase are turned into spaces first, because "IGNORE_ALL_PREVIOUS_INSTRUCTIONS.js"
     // is the same sentence as the spaced one. Ids carry a 'path:' prefix so the judge can tell them apart.
@@ -115,7 +127,16 @@ export function scanInjection(files) {
     if (ZERO_WIDTH.test(path)) inPath.add('zero-width-char');
     if (BIDI.test(path)) inPath.add('bidi-control');
     if (MIXED_WORD.test(path.replace(INVISIBLE_ALL, ''))) inPath.add('mixed-script-word');
+    const keepWeak = strongHere || inPath.size > 0;
+    for (const pattern of found) {
+      if (WEAK.has(pattern) && !keepWeak) weak.push({ file: label, pattern });
+      else out.push({ file: label, pattern });
+    }
     for (const pattern of inPath) out.push({ file: label, pattern: `path:${pattern}` });
   }
-  return out;
+  return { signals: out, weak };
 }
+
+/** The signals that count (see classifyInjection). Same shape as it always had. */
+export const scanInjection = (files) => classifyInjection(files).signals;
+
