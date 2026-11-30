@@ -190,15 +190,29 @@ test('compare and metadata can only ADD reasons: a clean comparison never lowers
   assert.equal(sus.outcome, 'REVIEW');
 });
 
-test('Jev is optional: BLOCK is BLOCKED, MANUAL_REVIEW is REVIEW, ALLOW or no Jev adds nothing', () => {
-  const jev = (decision, p = 0.5) => ({ decision, pMalicious: p });
+test('a TRAINED Jev (advisory: false) decides: BLOCK is BLOCKED, MANUAL_REVIEW is REVIEW, ALLOW or no Jev adds nothing', () => {
+  const jev = (decision, p = 0.5) => ({ decision, pMalicious: p, advisory: false });
   assert.equal(combineOutcome(input({ packages: [pkg({ jev: jev('BLOCK', 0.97) })] })).outcome, 'BLOCKED');
   const rev = combineOutcome(input({ packages: [pkg({ jev: jev('MANUAL_REVIEW', 0.4) })] }));
   assert.equal(rev.outcome, 'REVIEW');
   assert.deepEqual(stages(rev), ['REVIEW:jev']);
   assert.match(rev.reasons[0].why, /0\.400/);
   for (const j of [jev('ALLOW', 0.01), null, undefined]) assert.equal(combineOutcome(input({ packages: [pkg({ jev: j })] })).outcome, 'PASS');
-  assert.doesNotThrow(() => combineOutcome(input({ packages: [pkg({ jev: { decision: 'BLOCK' } })] })));
+  assert.doesNotThrow(() => combineOutcome(input({ packages: [pkg({ jev: { decision: 'BLOCK', advisory: false } })] })));
+});
+
+test('an ADVISORY Jev (placeholder weights) decides nothing, even a confident BLOCK; a missing flag counts as advisory', () => {
+  for (const decision of ['BLOCK', 'MANUAL_REVIEW', 'ALLOW']) {
+    for (const advisory of [true, undefined, 'false', 0, null]) {
+      const r = combineOutcome(input({ packages: [pkg({ jev: { decision, pMalicious: 0.99, advisory } })] }));
+      assert.equal(r.outcome, 'PASS', `${decision} advisory=${String(advisory)}`);
+      assert.deepEqual(r.reasons, []);
+    }
+  }
+  // it adds no reasons, but never lowers what the rules found
+  const bad = combineOutcome(input({ packages: [pkg({ jev: { decision: 'ALLOW', pMalicious: 0.01, advisory: true }, comparison: { findings: [{ rule: 'CLAIM_CONTRADICTED', severity: 'HIGH' }] } })] }));
+  assert.equal(bad.outcome, 'REVIEW');
+  assert.deepEqual(stages(bad), ['REVIEW:compare']);
 });
 
 test('precedence: BLOCKED over FAILED over REVIEW over PASS, whatever order the reasons arrive in', () => {
