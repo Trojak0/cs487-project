@@ -20,9 +20,10 @@
 //
 // A stage that throws for one package is that package's stageError (FAILED), never a note a reader can miss:
 // compare, metadata and the rest only ADD reasons, so a crashed stage would otherwise leave a clean PASS.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { normalizeTrace } from '../trace/normalize.js';
+import { readRegularFile } from '../trace/safe-read.js';
 import { installOutcome, judge } from '../verdict/verdict.js';
 import { checkMetadata } from '../metadata/metadata.js';
 import { extractClaims } from '../claims/claims.js';
@@ -88,7 +89,7 @@ export async function checkProject(dir, opts = {}) {
   let installEvidence = null, projectVerdict = null;
   if (install.trace) {
     try {
-      installEvidence = normalizeTrace(readFileSync(install.trace, 'utf8'), {
+      installEvidence = normalizeTrace(readRegularFile(install.trace), {
         lifecycle: install.lifecycle, traceScope: 'scripts', scriptsRun: install.scriptsRun, workDir,
         installDir: install.installDir, nodePrefix: dirname(dirname(process.execPath)), source: 'install',
       });

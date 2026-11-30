@@ -1,8 +1,9 @@
 // The pipeline's package bookkeeping: what the install left in node_modules, which of it is a direct
 // dependency, and which install scripts belong to which package. Pure reads over attacker-controlled text
 // (names, manifests, trace origins): every comparison is exact and nothing here executes anything.
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { readRegularFile } from '../trace/safe-read.js';
 
 /**
  * Every package directory under node_modules, scoped and nested, with its parsed manifest. Identical
@@ -31,7 +32,8 @@ export function listPackages(installDir) {
       if (e.name.startsWith('@')) { if (!scope) visit(join(dir, e.name), depth, `${e.name}/`); continue; }
       const pkgDir = join(dir, e.name);
       let manifest = null;
-      try { manifest = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')); } catch { /* flagged below */ }
+      // RT-10: read without following a symlink or blocking on a FIFO; a refused read is "unreadable", flagged below.
+      try { manifest = JSON.parse(readRegularFile(join(pkgDir, 'package.json'), { maxBytes: 5_000_000 })); } catch { /* flagged below */ }
       const manifestError = !manifest || typeof manifest !== 'object' || Array.isArray(manifest) ? 'package.json is missing or unreadable after the install' : null;
       if (manifestError) manifest = {};
       const name = `${scope}${e.name}`;

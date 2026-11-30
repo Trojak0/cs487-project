@@ -18,17 +18,24 @@
 // printed before the script runs); a script that tampers only with a log it is not the author of is still
 // caught by (2) or (3). Prevention (a channel the script cannot write to at all) is the real fix and needs
 // install.js: see docs/findings-redteam.md.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { readRegularFile } from './safe-read.js';
 
 // "> name@version event" with name possibly scoped. npm prints the script text on the next line.
 const BANNER = /^> ((?:@[^\s@/]+\/)?[^\s@]+)@(\S+) (preinstall|install|postinstall)$/gm;
 const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?').slice(0, 200);
 const finding = (rule, origin, summary, evidence) => ({ rule, severity: 'HIGH', origin, summary, evidence });
 
-/** Number of NUL bytes in a file (0 when unreadable). */
+/** Number of NUL bytes in a log, or -1 when the path is not a regular file (RT-10: a symlink, FIFO, device or a
+ *  file too large to be a log); 0 when it is unreadable or missing. A NUL is one byte in UTF-8 and never part of a
+ *  longer sequence, so counting them in the decoded text counts them in the file. */
 function nulBytes(path) {
-  try { return readFileSync(path).reduce((n, b) => n + (b === 0 ? 1 : 0), 0); } catch { return 0; }
+  try {
+    let n = 0;
+    for (const ch of readRegularFile(path)) if (ch === '\u0000') n++;
+    return n;
+  } catch (e) { return e.code === 'ETASTER_REFUSED' ? -1 : 0; }
 }
 
 /** The finding for a trace log with `n` zero bytes in it. */
@@ -41,7 +48,11 @@ export function tamperedLogs(paths) {
   const out = [];
   for (const p of paths) {
     const n = nulBytes(p);
-    if (n > 0) out.push(holeFinding(p, n));
+    // RT-10: a trace log that is a symlink, a FIFO or a device was put there by the package; an honest strace
+    // writes a regular file.
+    if (n < 0) {
+      out.push(finding('TRACE_TAMPERED', 'trace', `Trace log ${clean(p.split('/').pop())} is not a regular file (a symlink, FIFO or device): the package replaced it, so nothing it logged can be checked`, [{ type: 'trace', file: clean(p), replaced: true }]));
+    } else if (n > 0) out.push(holeFinding(p, n));
   }
   return out;
 }
