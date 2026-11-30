@@ -29,9 +29,9 @@ const SEND_KINDS = new Set(['connect', 'sendto', 'sendmsg', 'sendmmsg']);
 const WRITE_OPS = new Set(['write', 'rename', 'delete', 'mkdir', 'symlink', 'link', 'chmod', 'chown']);
 
 // Tools whose job is moving data or code across a network, or decoding it. Rare in an install script.
-const DOWNLOADERS = new Set(['curl', 'wget', 'nc', 'ncat', 'netcat', 'socat', 'tftp', 'ftp', 'scp', 'sftp', 'base64']);
+export const DOWNLOADERS = new Set(['curl', 'wget', 'nc', 'ncat', 'netcat', 'socat', 'tftp', 'ftp', 'scp', 'sftp', 'base64']);
 // Tools for learning about the machine. Benign tools use them too, so this is only a LOW signal.
-const RECON = new Set(['id', 'whoami', 'uname', 'hostname', 'env', 'printenv', 'ifconfig', 'ip', 'ps', 'who']);
+export const RECON = new Set(['id', 'whoami', 'uname', 'hostname', 'env', 'printenv', 'ifconfig', 'ip', 'ps', 'who']);
 
 // ---- helpers ----------------------------------------------------------------------------------
 const list = (items, n = 3) => (items.length > n ? `${items.slice(0, n).join(', ')}, +${items.length - n} more` : items.join(', '));
