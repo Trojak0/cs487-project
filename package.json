@@ -24,6 +24,7 @@
     "eval:fetch": "node src/eval/fetch.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@microsoft/mxc-sdk": "^1.0.1"
   },
   "allowScripts": {
