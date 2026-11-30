@@ -529,3 +529,29 @@ export function compareClaims(claims, evidenceList, opts = {}) {
   const findings = buildFindings(claims, m.statements, behaviors, m.unexplained, contradictedBy);
   return { package: pkg, explained: m.explained, unexplained: m.unexplained.map(toRef), contradicted, unobserved: m.unobserved, findings, notes };
 }
+
+// ---- rendering -----------------------------------------------------------------------------------------------
+/**
+ * A compact human-readable rendering: contradicted, unexplained, explained, claimed-but-not-observed, findings,
+ * notes. Every string in a Comparison is already escaped where it was made; the package name and version are
+ * escaped here too, since they come from the claims.
+ */
+export function renderComparison(c, { max = 12 } = {}) {
+  const name = `${safeText(c.package?.name, 80)}${c.package?.version ? `@${safeText(c.package.version, 40)}` : ''}`;
+  const out = [`CLAIMS vs BEHAVIOR: ${name}`];
+  const via = (r) => (r.via ? `  via ${r.via}` : '');
+  const line = (r) => `${r.run.padEnd(8)} ${r.type.padEnd(7)} ${r.summary}  [${r.origin}]${via(r)}`;
+  const section = (title, rows, fmt) => {
+    out.push(`  ${title} (${rows.length})`);
+    for (const r of rows.slice(0, max)) out.push(`    ${fmt(r)}`);
+    if (rows.length > max) out.push(`    ... +${rows.length - max} more`);
+  };
+  section('contradicted', c.contradicted, (x) => `${x.statementId.padEnd(4)} broken by  ${line(x.behavior)}`);
+  section('unexplained', c.unexplained, line);
+  section('explained', c.explained, (x) => `${x.statementId.padEnd(4)} covers     ${line(x.behavior)}`);
+  if (c.unobserved.length) out.push(`  claimed but not observed: ${c.unobserved.join(', ')}`);
+  out.push(c.findings.length ? '  findings' : '  findings: none');
+  for (const f of c.findings) out.push(`    [${f.severity}] ${f.rule}: ${f.summary}`);
+  for (const n of c.notes) out.push(`  note: ${n}`);
+  return out.join('\n');
+}
