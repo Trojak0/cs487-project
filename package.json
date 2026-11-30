@@ -31,7 +31,8 @@
     "live:compare": "node scripts/live-compare.js",
     "live:check": "node scripts/live-check.js",
     "eval:run": "node scripts/eval-run.js",
-    "eval:resolve-benign": "node scripts/eval-resolve-benign.js"
+    "eval:resolve-benign": "node scripts/eval-resolve-benign.js",
+    "eval:select-benign": "node scripts/eval-select-benign.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

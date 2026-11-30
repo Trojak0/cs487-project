@@ -1,0 +1,343 @@
+{
+  "algorithm": "select-benign-v1",
+  "source": "https://registry.npmjs.org",
+  "datasetCommit": "1d72a21dd33dc2c8b651ea6c9beb98d25cfd72711312f76c710038186cf09480",
+  "candidatesResolvedAt": "2026-11-30T07:10:25.893Z",
+  "seed": "taster-benign-2026-11",
+  "quotas": {
+    "popular_install_script": 17,
+    "popular_no_script": 13
+  },
+  "samples": [
+    {
+      "id": "npm:@swc/core@1.16.22",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "@swc/core",
+      "version": "1.16.22",
+      "integrity": "sha512-kFqhtSmmNSZqJXIK0l9rF+oNg2efaZoeNbN/4qwbNTWfMRKApc6n7rKx827bw8K+4kmu7iH0LZ144QJTQzulHw==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:aws-sdk@2.1693.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "aws-sdk",
+      "version": "2.1693.0",
+      "integrity": "sha512-cJmb8xEnVLT+R6fBS5sn/EFJiX7tUnDaPtOPZ1vFbOJtd0fnZn/Ky2XGgsvvoeliWeH7mL3TWSX5zXXGSQV6gQ==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:bcrypt@6.0.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "bcrypt",
+      "version": "6.0.0",
+      "integrity": "sha512-cU8v/EGSrnH+HnxV2z0J7/blxH8gq7Xh2JFT6Aroax7UohdmiJJlxApMxtKfuI7z68NvvVcmR78k2LbT6efhRg==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:canvas@3.2.3",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "canvas",
+      "version": "3.2.3",
+      "integrity": "sha512-PzE5nJZPz72YUAfo8oTp0u3fqqY7IzlTubneAihqDYAUcBk7ryeCmBbdJBEdaH0bptSOe2VT2Zwcb3UaFyaSWw==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:core-js@3.51.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "core-js",
+      "version": "3.51.0",
+      "integrity": "sha512-7bDKx/5jm5MxzsXxc93g6Z2+4ZsuT/MddrfRmTDJNAkWsYWHU8EVNEsBiIEWnMAMCHMmRfUEjkuo3jeNBOIHRw==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:cypress@16.4.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "cypress",
+      "version": "16.4.0",
+      "integrity": "sha512-Y1ZmU9RSUEjCiLFQFH7G3NZdD+EpJ3mD0R/oxzF6YO++38U4YeOXx2hHBRsRub7VvPCETkRP8FuZw2ncJt2t7Q==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:esbuild@0.28.2",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "esbuild",
+      "version": "0.28.2",
+      "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:fsevents@2.3.3",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "fsevents",
+      "version": "2.3.3",
+      "integrity": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:gatsby@5.16.1",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "gatsby",
+      "version": "5.16.1",
+      "integrity": "sha512-SwwQQBM2F9ze7jI2tlZzw1spppL036x8TQ9+/0MaRlGlc7qVaUYm1jUvaH4Nge0ck4tS9VFwB0MROBxlNed+WQ==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:grpc@1.24.11",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "grpc",
+      "version": "1.24.11",
+      "integrity": "sha512-8/AQdFCzCeCDWW3SoaMNp6ccbRvTQEH1O1u1uFtt29eWsg5gSZCJ3m6fbkduEIh3smY7WAPP+LgVJ5n3nZRxcA==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:node-sass@9.0.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "node-sass",
+      "version": "9.0.0",
+      "integrity": "sha512-yltEuuLrfH6M7Pq2gAj5B6Zm7m+gdZoG66wTqG6mIZV/zijq3M2OO2HswtT6oBspPyFhHDcaxWpsBm0fRNDHPg==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:nx@24.1.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "nx",
+      "version": "24.1.0",
+      "integrity": "sha512-Ny7DJFI2yJhk86qcPoxqfRimD8FmBcrv6mCLTMPEV0yLfm2+bJazmldHaxKZWNMQmxsJG3bam0ByIHLpNM8OiA==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:pnpm@12.23.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "pnpm",
+      "version": "12.23.0",
+      "integrity": "sha512-AtqU/68TP0YHQyKv5VL5DUC19xriWa77zNrMUIWx1hfpjWXgEx9XSLm2dEWXjuUFXX1ZpHPx7vDVBIVP781ZdQ==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:puppeteer@25.19.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "puppeteer",
+      "version": "25.19.0",
+      "integrity": "sha512-38yJg6bAi6TOfQr/UTKllIVfm5zMWxBzURETCF3mzSylKQr9yUMyLz7YMl2yJCgfkJfhRl+j0qeKtm++X4J68w==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:sqlite3@6.0.1",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "sqlite3",
+      "version": "6.0.1",
+      "integrity": "sha512-X0czUUMG2tmSqJpEQa3tCuZSHKIx8PwM53vLZzKp/o6Rpy25fiVfjdbnZ988M8+O3ZWR1ih0K255VumCb3MAnQ==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:yarn@1.22.22",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "yarn",
+      "version": "1.22.22",
+      "integrity": "sha512-prL3kGtyG7o9Z9Sv8IPfBNrWTDmXB4Qbes8A9rEzt6wkJV8mUvoirjU0Mp3GGAU06Y0XQyA3/2/RQFVuK7MTfg==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:zlib@1.0.5",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_install_script",
+      "name": "zlib",
+      "version": "1.0.5",
+      "integrity": "sha512-40fpE2II+Cd3k8HWTWONfeKE2jL+P42iWJ1zzps5W51qcTsOUKM5Q5m2PFb0CLxlmFAaUuUdJGc3OfZy947v0w==",
+      "declaresInstallScript": true,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:@colors/colors@1.6.1",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "@colors/colors",
+      "version": "1.6.1",
+      "integrity": "sha512-dTmUJzXSuayBK+hZydEaXd2mhx61qWQwkwaBBY6LyEOVx/L9aQU5ac8eFNEsd9nrD1+zb9zvDCphLSe8g1F4Qw==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:bunyan@1.8.15",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "bunyan",
+      "version": "1.8.15",
+      "integrity": "sha512-0tECWShh6wUysgucJcBAoYegf3JJoZWibxdqhTm7OHPeT42qdjkZ29QCMcKwbgU1kiH+auSIasNRXMLWXafXig==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:he@2.0.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "he",
+      "version": "2.0.0",
+      "integrity": "sha512-0jE+JPv08nhXWmI1dULybzqNt34RbkH6Ul6V4cmDONpjYx1SfyObKF38FJLaJ1K7WWD93LWL9lewzk4E1Ria4A==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:json-schema-traverse@1.0.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "integrity": "sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:@angular/cli@22.3.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "@angular/cli",
+      "version": "22.3.0",
+      "integrity": "sha512-3nKo+5JvcMTJTI472WGV66x+rAgU5pTdbjJYgGT8CWi+7QCwhu5DCqNP8aWpfW4PcJeaRVul+P9yyLZfynT/ag==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:standard@17.1.2",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "standard",
+      "version": "17.1.2",
+      "integrity": "sha512-WLm12WoXveKkvnPnPnaFUUHuOB2cUdAsJ4AiGHL2G0UNMrcRAWY2WriQaV8IQ3oRmYr0AWUbLNr94ekYFAHOrA==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:lodash.get@4.4.2",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "lodash.get",
+      "version": "4.4.2",
+      "integrity": "sha512-z+Uw/vLuy6gQe8cfaFWD7p0wVv8fJl3mbzXh33RS+0oW2wvUqiRXiQ69gLWSLpgB5/6sU+r6BlQR0MBILadqTQ==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:color-name@2.1.1",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "color-name",
+      "version": "2.1.1",
+      "integrity": "sha512-p2FdgwVx1a9yWBHP2wI0VgShkDpgN4kZISkxdNipGBJWpa5G6b04OINlVWCyJj0JmfvcPrgqt95E9k8yvaOJFg==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:@babel/register@8.1.2",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "@babel/register",
+      "version": "8.1.2",
+      "integrity": "sha512-ZzLJg0RjvqcKHsnaFRVa7FDENGRXINoHtC9vT0XG8FpuOW+Jb/L/sMLXKiIzjN8wD4gL6ui6hUWuDderLyJH6Q==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:supports-color@11.0.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "supports-color",
+      "version": "11.0.0",
+      "integrity": "sha512-/zyImLdxhdygBIaVX0xTlQhKaCDLCrm665aqHk8xqK/Pa6k61fL6gwQGQq1k31yNyz6x55PppQgF2DMyPQa5xw==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:telegraf@4.16.3",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "telegraf",
+      "version": "4.16.3",
+      "integrity": "sha512-yjEu2NwkHlXu0OARWoNhJlIjX09dRktiMQFsM678BAH/PEPVwctzL67+tvXqLCRQQvm3SDtki2saGO9hLlz68w==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:gulp-cli@3.1.0",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "gulp-cli",
+      "version": "3.1.0",
+      "integrity": "sha512-zZzwlmEsTfXcxRKiCHsdyjZZnFvXWM4v1NqBJSYbuApkvVKivjcmOS2qruAJ+PkEHLFavcDKH40DPc1+t12a9Q==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    },
+    {
+      "id": "npm:twilio@6.3.1",
+      "ecosystem": "npm",
+      "label": "benign",
+      "subtype": "popular_no_script",
+      "name": "twilio",
+      "version": "6.3.1",
+      "integrity": "sha512-2LmXuZmgqgHUwK+CT6U2p6MAWxk+A8M9MVVv1ZcuOoapm51Go+1u/JNNd1mjOzKg8WRS9+NIDv2NWbLe0ENPUA==",
+      "declaresInstallScript": false,
+      "source": "npm-popular"
+    }
+  ]
+}
