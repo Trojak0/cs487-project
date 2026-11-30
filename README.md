@@ -71,6 +71,7 @@ npm install         # installs @microsoft/mxc-sdk
 ### 4. Verify the sandbox
 ```bash
 npm run check       # prints "hello from inside MXC"
+npm link            # allows user to call 'taster check [dir]' directly
 ```
 If it fails, the error message names the missing requirement.
 
