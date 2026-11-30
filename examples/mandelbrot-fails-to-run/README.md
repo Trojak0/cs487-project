@@ -6,7 +6,7 @@ Adds `taster-fast-exit`, which ends the process the moment it is loaded, in a wa
 
 - `taster check examples/mandelbrot-fails-to-run` -> **FAILED**. No evidence means no judgment: a check that could not observe the package is never a PASS. Exit code 3.
 
-Status: **predicted, not yet confirmed on the VM.** Run `npm run live:examples` to check.
+Status: confirmed on the VM (docs/live-runs/examples.md).
 
 ## What to look at
 

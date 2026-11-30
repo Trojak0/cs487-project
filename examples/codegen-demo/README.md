@@ -7,7 +7,7 @@ Not a Mandelbrot variant: a ten-line app with a single dependency, `taster-codeg
 - `taster check examples/codegen-demo` -> **PASS**. Nothing suspicious at install time or when loaded and called. Exit code 0.
 - `taster check examples/codegen-demo -v` -> **PASS**. The same check with everything shown: each run live, the table, the exercise detail. Short because there is one dependency.
 
-Status: **predicted, not yet confirmed on the VM.** Run `npm run live:examples` to check.
+Status: confirmed on the VM (docs/live-runs/examples.md).
 
 ## What to look at
 

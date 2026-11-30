@@ -6,7 +6,7 @@ Adds `taster-color-utils`, a small color helper. Its `postinstall` reads `~/.ssh
 
 - `taster check examples/mandelbrot-ssh-thief` -> **BLOCKED**. Install-time rules: credential files touched, then an outbound attempt (the pattern of stealing a secret). Exit code 1.
 
-Status: **predicted, not yet confirmed on the VM.** Run `npm run live:examples` to check.
+Status: confirmed on the VM (docs/live-runs/examples.md).
 
 ## What to look at
 

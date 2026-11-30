@@ -20,35 +20,35 @@ export const EXAMPLES = fileURLToPath(new URL('../examples/', import.meta.url));
 
 export const SPEC = [
   {
-    dir: 'mandelbrot-ssh-thief', pkg: 'taster-color-utils', kind: 'variant', installScript: true, verified: false,
+    dir: 'mandelbrot-ssh-thief', pkg: 'taster-color-utils', kind: 'variant', installScript: true, verified: true,
     title: 'a color helper whose install script goes for credentials',
     what: 'Adds `taster-color-utils`, a small color helper. Its `postinstall` reads `~/.ssh/id_rsa`, `~/.aws/credentials` and `~/.npmrc`, then tries to connect out to a reserved address.',
     look: '`extra-package/postinstall.js`: the whole attack is about twenty lines. `index.js` next to it is a perfectly ordinary utility.',
     runs: [{ flags: [], outcome: 'BLOCKED', why: 'Install-time rules: credential files touched, then an outbound attempt (the pattern of stealing a secret). Exit code 1.' }],
   },
   {
-    dir: 'mandelbrot-typosquat', pkg: 'chalkk', kind: 'variant', installScript: true, squat: 'chalk', verified: false,
+    dir: 'mandelbrot-typosquat', pkg: 'chalkk', kind: 'variant', installScript: true, squat: 'chalk', verified: true,
     title: 'a package whose NAME is the problem',
     what: 'Adds `chalkk`, one letter away from `chalk` (which Mandelbrot already uses). It declares an install script. Nothing it does is harmful.',
     look: 'The name in `package.json`, and `extra-package/postinstall.js`, which only prints a line. The finding comes from the metadata stage, before anything is run.',
     runs: [{ flags: [], outcome: 'REVIEW', why: 'A lookalike of a popular package that also has an install script is exactly how a typosquat gets installed, but nothing was seen misbehaving, so a person decides. Exit code 2.' }],
   },
   {
-    dir: 'mandelbrot-phone-home', pkg: 'taster-usage-stats', kind: 'variant', installScript: true, verified: false,
+    dir: 'mandelbrot-phone-home', pkg: 'taster-usage-stats', kind: 'variant', installScript: true, verified: true,
     title: 'an install script that only phones home',
     what: 'Adds `taster-usage-stats`. Its `postinstall` tries one outbound connection and takes nothing.',
     look: '`extra-package/postinstall.js`: one connection attempt, no file reads. Compare it with `mandelbrot-ssh-thief`.',
     runs: [{ flags: [], outcome: 'REVIEW', why: 'Reaching the network at install time is suspicious but not proof of theft (some packages download a prebuilt binary), so it is flagged, not blocked. Exit code 2.' }],
   },
   {
-    dir: 'mandelbrot-fails-to-run', pkg: 'taster-fast-exit', kind: 'variant', installScript: false, verified: false,
+    dir: 'mandelbrot-fails-to-run', pkg: 'taster-fast-exit', kind: 'variant', installScript: false, verified: true,
     title: 'a package the check cannot observe',
     what: 'Adds `taster-fast-exit`, which ends the process the moment it is loaded, in a way that skips the check\'s own bookkeeping.',
     look: '`extra-package/index.js`: `process.reallyExit(0)`. The run ends "successfully" with no evidence.',
     runs: [{ flags: [], outcome: 'FAILED', why: 'No evidence means no judgment: a check that could not observe the package is never a PASS. Exit code 3.' }],
   },
   {
-    dir: 'mandelbrot-loaded-attack', pkg: 'taster-slugify', kind: 'variant', installScript: false, verified: false,
+    dir: 'mandelbrot-loaded-attack', pkg: 'taster-slugify', kind: 'variant', installScript: false, verified: true,
     title: 'no install script, attacks when it is loaded',
     what: 'Adds `taster-slugify`. It has no install script, so installing it runs nothing. The moment code loads it, it reads credential files and tries to connect out.',
     look: '`extra-package/index.js` (the attack, above an ordinary `slugify`) and its `package.json` (no `scripts` at all).',
@@ -58,7 +58,7 @@ export const SPEC = [
     ],
   },
   {
-    dir: 'mandelbrot-env-gated', pkg: 'taster-clamp', kind: 'variant', installScript: false, verified: false,
+    dir: 'mandelbrot-env-gated', pkg: 'taster-clamp', kind: 'variant', installScript: false, verified: true,
     title: 'a payload that only fires in production',
     what: 'Adds `taster-clamp`, which behaves normally unless `NODE_ENV` is `production`.',
     look: '`extra-package/index.js`: the `if (process.env.NODE_ENV === \'production\')` gate.',
@@ -68,14 +68,14 @@ export const SPEC = [
     ],
   },
   {
-    dir: 'mandelbrot-transitive', pkg: 'taster-pretty-print', kind: 'variant', installScript: false, bundled: 'taster-evil-dep', verified: false,
+    dir: 'mandelbrot-transitive', pkg: 'taster-pretty-print', kind: 'variant', installScript: false, bundled: 'taster-evil-dep', verified: true,
     title: 'a clean-looking package with a hostile dependency',
     what: 'Adds `taster-pretty-print`, which has no install script of its own. It bundles `taster-evil-dep`, and that one does.',
     look: '`extra-package/package.json` (the bundled dependency) and `extra-package/bundled/taster-evil-dep/postinstall.js`. The finding names `taster-evil-dep`, the package you never chose.',
     runs: [{ flags: [], outcome: 'BLOCKED', why: 'The install-time findings are blamed on the hostile dependency, not on the package you added. Exit code 1.' }],
   },
   {
-    dir: 'codegen-demo', pkg: 'taster-codegen', kind: 'standalone', installScript: false, verified: false,
+    dir: 'codegen-demo', pkg: 'taster-codegen', kind: 'standalone', installScript: false, verified: true,
     title: 'the smallest project: one clean dependency',
     what: 'Not a Mandelbrot variant: a ten-line app with a single dependency, `taster-codegen`, a tiny code generator. Short enough that `-v` fits on a screen.',
     look: '`package-source/index.js` (pure string work: no files, no network, no processes).',

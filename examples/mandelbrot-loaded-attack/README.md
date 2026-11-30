@@ -7,7 +7,7 @@ Adds `taster-slugify`. It has no install script, so installing it runs nothing. 
 - `taster check examples/mandelbrot-loaded-attack` -> **BLOCKED**. The install is quiet; the exercise step loads the package inside the sandbox and sees it. Exit code 1.
 - `taster check examples/mandelbrot-loaded-attack --fast` -> **PASS**. `--fast` skips the exercise step, so an install-only check misses it. This is the documented limit, and the output says so.
 
-Status: **predicted, not yet confirmed on the VM.** Run `npm run live:examples` to check.
+Status: confirmed on the VM (docs/live-runs/examples.md).
 
 ## What to look at
 

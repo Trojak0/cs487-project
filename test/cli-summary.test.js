@@ -280,3 +280,18 @@ test('FAILED never says the other packages "looked fine", even when there are ot
   assert.doesNotMatch(out, /looked fine/);
   assert.match(out, /^nat@1\.2\.3 {2}could not be fully checked/m);
 });
+
+test('the same finding caught by two runs (load and API) is listed once, not twice', () => {
+  const f = () => finding('CRED_ACCESS', 'HIGH', 'exercise:q', `Tried to access credential files (all blocked): ${SCRATCH}/.ssh/id_rsa`);
+  const q = pkg({ name: 'q', version: '3.0.0', exercise: { skipped: null, verdict: verdict('MALICIOUS'), notes: [], modelReply: null, runs: [
+    runRec({ verdict: verdict('MALICIOUS', [f()]) }), runRec({ kind: 'api', verdict: verdict('MALICIOUS', [f(), finding('NETWORK_OUT', 'MEDIUM', 'exercise:q', 'Tried to reach the network: 192.0.2.1:443/tcp (failed)')]) })] } });
+  const r = report({ outcome: 'BLOCKED', packages: [q], reasons: [{ outcome: 'BLOCKED', stage: 'exercise', package: 'q@3.0.0', why: 'x' }] });
+  assert.equal(summarize(r).culprits[0].bullets.length, 2);
+  assert.equal(text(r).split('\n').filter((l) => /tried to read credential files/.test(l)).length, 1);
+  assert.equal(text(r).split('\n').filter((l) => /tried to connect out/.test(l)).length, 1);
+});
+
+test('plainFinding: a DNS lookup reads as "tried to look up names", like the other bullets', () => {
+  assert.equal(plainFinding(finding('DNS_LOOKUP', 'MEDIUM', 'o', 'Looked up names: exfil.taster.invalid, exfil.taster.invalid.example.edu')),
+    'tried to look up names: exfil.taster.invalid, exfil.taster.invalid.example.edu');
+});

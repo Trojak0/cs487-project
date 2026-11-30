@@ -6,7 +6,7 @@ Adds `taster-usage-stats`. Its `postinstall` tries one outbound connection and t
 
 - `taster check examples/mandelbrot-phone-home` -> **REVIEW**. Reaching the network at install time is suspicious but not proof of theft (some packages download a prebuilt binary), so it is flagged, not blocked. Exit code 2.
 
-Status: **predicted, not yet confirmed on the VM.** Run `npm run live:examples` to check.
+Status: confirmed on the VM (docs/live-runs/examples.md).
 
 ## What to look at
 

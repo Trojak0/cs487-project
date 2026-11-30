@@ -6,7 +6,7 @@ Adds `chalkk`, one letter away from `chalk` (which Mandelbrot already uses). It 
 
 - `taster check examples/mandelbrot-typosquat` -> **REVIEW**. A lookalike of a popular package that also has an install script is exactly how a typosquat gets installed, but nothing was seen misbehaving, so a person decides. Exit code 2.
 
-Status: **predicted, not yet confirmed on the VM.** Run `npm run live:examples` to check.
+Status: confirmed on the VM (docs/live-runs/examples.md).
 
 ## What to look at
 

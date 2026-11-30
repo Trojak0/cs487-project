@@ -7,7 +7,7 @@ Adds `taster-clamp`, which behaves normally unless `NODE_ENV` is `production`.
 - `taster check examples/mandelbrot-env-gated` -> **PASS**. A default check loads it with an ordinary environment, so the gate never opens. A known, documented hole (docs/STATUS.md).
 - `taster check examples/mandelbrot-env-gated --env-variants` -> **BLOCKED**. This also loads each dependency with `NODE_ENV=production`, which opens the gate. Exit code 1.
 
-Status: **predicted, not yet confirmed on the VM.** Run `npm run live:examples` to check.
+Status: confirmed on the VM (docs/live-runs/examples.md).
 
 ## What to look at
 
