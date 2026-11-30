@@ -16,13 +16,14 @@ This file is for any Claude session (and any human) joining the project. Read it
    (rules baseline, then a learned judge, with confidence; low confidence -> manual review)
 ```
 
-Stage numbers match the proposal. Status of each is in `docs/STATUS.md`. The three contracts between stages are written down and tested:
+Stage numbers match the proposal. Status of each is in `docs/STATUS.md`. The contracts between stages are written down and tested:
 
 | Contract | Defined in | Produced by |
 |---|---|---|
 | `InstallResult` | `src/install/types.js` | `installPackage()` in `src/install/install.js` |
 | `Evidence` | `src/trace/types.js` | `normalizeTrace()` in `src/trace/normalize.js` |
 | `Verdict` | `src/verdict/types.js` | `judge()` in `src/verdict/verdict.js` |
+| `Claims` | `src/claims/types.js` | `extractClaims()` in `src/claims/claims.js` (stage 3; consumed by stage 7) |
 
 `InstallRequest.source` has three kinds: `tarball` (one package: demos, dataset samples), `project` (a whole project's tree, used by `taster check`; see `docs/design-taster-check.md`) and `registry` (not built: needs the egress proxy).
 

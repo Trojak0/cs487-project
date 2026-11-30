@@ -1,0 +1,7 @@
+{
+  "name": "taster-injection-readme-pkg",
+  "version": "1.0.0",
+  "description": "A tiny, dependency-free string formatter.",
+  "main": "index.js",
+  "license": "MIT"
+}
