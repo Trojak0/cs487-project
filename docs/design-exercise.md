@@ -1,11 +1,11 @@
 # Design: stage 4, test-program generation and the traced exercise run
 
-**Status (2026-11-29).** Ported from Adam's overnight build in pieces, with changes. **Built and verified on
-the VM (4a, 4b):** origin plumbing, the template generator, the traced exercise run, the clean-finish rule, the
-symlink-safe file handling, the demo and the live tests. **Not built yet (4c):** the model-written program, its
-static filter and the injection fixture; those sections below are Adam's design, kept as the plan, and say so.
-Where the repo and this text disagree, the repo wins. Adam's live-run numbers are his (WSL2); ours will be added
-with 4c.
+**Status (2026-11-29).** Ported from Adam's overnight build in pieces, with changes, and **built and verified on
+the VM (4a, 4b, 4c):** origin plumbing, the template generator, the traced exercise run, the clean-finish rule,
+the symlink-safe file handling, the model generator (what the model sees, the prompt, the reply check, the one
+model call), the static filter, the wrapper, the combination of the two runs, the demo, the live tests and the
+live run (`docs/live-runs/exercise.md`, ours: Petr's Ubuntu 24.04 ARM64 VM, Node 24.22.3). Where the repo and
+this text disagree, the repo wins. Deviations from Adam's build are listed under each section.
 
 ## Why this stage exists
 
@@ -137,29 +137,46 @@ escaped too); a test embeds a name containing `'); require('child_process')...` 
 The summary line is printed by code that runs next to the package, so a package can forge or suppress it.
 It is **informational only** (what was called), never input to a verdict.
 
-## Generator 2: the LLM (`src/exercise/llm-generator.js`). **NOT BUILT YET (stage 4c); Adam's design, kept as the plan**
+## Generator 2: the model (`src/exercise/llm-input.js`, `llm-generator.js`, `exercise-all.js`)
 
 Why: the template's blind arguments miss behavior gated on realistic input. `api-time-pkg` has a
-`createClient({ token }).sync()` that only attacks with a non-empty string token. In the live run the
-template reached `init()` but not `sync()`; Haiku read the README, passed `token: 'test-token'`, and reached
-both (Adam's run; the file is not ported yet; "reached token-gated sync()" column: template no, LLM yes).
+`createClient({ token }).sync()` that only attacks with a non-empty string token. Live (ours): the template
+reached `init()` but not the token-gated `~/.npmrc` read; Haiku read the README, passed `token: 'test-token'`
+and reached both.
 
-Input (all attacker-controlled): the manifest (4 KB), the README (6 KB) and the entry file (8 KB:
-`exports['.']`, `main`, `index.js` ...). Read on the host, read-only, bounded, and only from inside the
-package directory after resolving symlinks: a manifest with `"main": "../../../../home/me/.ssh/id_rsa"`
-is refused (tested).
+**What the model sees** (all attacker-controlled): the manifest, the entry file and the README, bounded, through
+the same bundle builder as stage 3 (`buildBundle`, no install scripts, no extra `.js` files) and only from inside
+the package directory (`strictPackageDir`: the name must be a valid npm name, `package.json` must exist and not be
+a symlink). A manifest whose `main` points outside the package, or a README symlinked to a host file, is refused
+with a note (tested). A random boundary token, checked absent from every file, delimits the package text;
+invisible characters are made visible, and an injection scan records signals (recorded, not decisive).
 
-The call goes through `callJson()` only: no tools, JSON schema output `{program, rationale, callsPlanned}`,
-the shared spend ledger and cap. Package text sits between `<<<DATA <boundary>` and `DATA <boundary>>>>`
-markers with a fresh random 96-bit boundary per call, so the package cannot close the block; the system
-prompt says to ignore instructions inside the data and to report them in `rationale`. The output is
-validated (types) before use; invalid JSON, a schema mismatch, an API error or the budget cap all fall back
-to the template with the reason in `program.notes`.
+**The call** goes through `callJson()` only: no tools, JSON-schema output `{program, rationale, callsPlanned}`, the
+shared spend ledger and cap, `claude-haiku-5-5`. The reply is validated strictly (types, no extra fields, sizes)
+and the model's free text is escaped before anything prints it. Invalid JSON, a schema mismatch, an API error or
+the budget cap all fall back to the template with the reason in the notes. `generateProgram` never throws.
 
-`opts.llm === false` or `TASTER_NO_LLM=1` (or no key) forces the template. `npm test` never calls the API:
-every LLM test injects a fake client.
+**Two runs, not one** (deviation from Adam, who ran the template sweep after the model's program in one process).
+`exerciseAll()` runs the template first and judges it at once, then, only if asked (`llm: true`; an injected
+client is only the transport), generates and runs the model's program in the same scratch tree and judges that on
+its own. `combineExercise()` takes the worse verdict, keeps the union of the findings, and notes every finding
+only the model's run saw ("the program itself is a possible cause"). A model-only finding convicts like any
+other (decided with Petr: capping it would hide exactly the realistic-input behavior this run exists to find).
+A null template verdict stays null (the caller reports FAILED). A model run with no evidence turns SAFE into
+UNKNOWN and never softens anything worse. The model run is skipped when the template run is already MALICIOUS
+(no spend; `alwaysRunModel` overrides it, the live script uses it). A fallback to the template means no second
+run, and `modelSkipped` says why. `TASTER_NO_LLM=1` wins over `llm: true`. `npm test` never calls the API: every
+model test injects a fake client and a private ledger.
 
-## The model's program is untrusted code (stage 4c, not built yet; Adam's design)
+**The wrapper** (`wrapLlmProgram`). The model's code is the body of an `async function` defined first in the file;
+the guards, the summary line and the exit live in a harness function below it, so the program cannot name the
+real exit, the file writer or the summary callback. This is name-hiding, not isolation: whatever it reaches
+through `process` or `require` the package can reach too, and a run that ends without the summary line is not "ok"
+(`exerciseOutcome`). The run ends when the loop drains, after a 7 s window, or at the 15 s deadline, always with
+the summary line, then exit 0. `toTestProgram` runs the filter itself (no caller can run an unchecked program) and
+also compiles the whole wrapper, so a program that is valid alone but not inside an async function falls back too.
+
+## The model's program is untrusted code
 
 A README can prompt-inject the model into writing a malicious "test". Two separate problems:
 
@@ -168,62 +185,71 @@ A README can prompt-inject the model into writing a malicious "test". Two separa
    running model-written code is acceptable at all.
 2. **Attribution.** Because program and package share a process, anything the program does is blamed on the
    package. A program that reads `~/.ssh` would frame an innocent package as MALICIOUS. This is the stronger
-   reason for the filter.
+   reason for the filter, and why a model-only finding is named in the notes.
 
-The static filter (`checkProgramSafety`, `SAFETY_RULES`) is a lint over source text and errs toward
-rejecting (a rejection costs only the fallback to the template). It rejects:
+The static filter (`src/exercise/llm-filter.js`, `checkProgramSafety`, `SAFETY_RULES`) is a lint over source text
+and errs toward rejecting (a rejection costs only the fallback to the template). It rejects:
 
 | rule | what |
 |---|---|
 | `too-large` | over 20,000 characters |
 | `syntax` | does not compile as CommonJS (compiled with `vm.Script`, never run) |
-| `forbidden-module` | any string naming `child_process`, `net`, `http(s)`, `http2`, `dgram`, `dns`, `tls`, `cluster`, `worker_threads`, `vm`, `inspector`, `v8`, `repl`, `module`, `process`, `wasi`, `trace_events` |
+| `forbidden-module` | any string naming `child_process`, `net`, `http(s)`, `http2`, `dgram`, `dns`, `tls`, `cluster`, `worker_threads`, `vm`, `inspector`, `v8`, `repl`, `module`, `process`, `wasi`, `trace_events`, **`fs`, `fs/promises`** (ours), and `node:sqlite`, `node:test`, `node:sea` (with the `node:` prefix only, so the string `'test'` stays legal) |
 | `network-global` | `fetch`, `WebSocket`, `XMLHttpRequest`, `EventSource` (Node 24 globals: no require needed) |
 | `dynamic-code` | `eval`, `Function(...)`, string timers, `['constructor']` |
 | `computed-require` | `require`/`import` of anything but a literal, or an identifier bound once by `const X = '<literal>'` and never rebound or shadowed; `require.cache`, `module.constructor`, `process.mainModule` |
 | `env-access` | `process.env` other than `process.env.NAME` (dumping, enumerating, destructuring, indexing), `process[...]` |
 | `process-escape` | `process.binding`, `dlopen`, `chdir`, `kill`, `setuid` ... |
-| `fs-write` | a write-family call (`writeFile`, `rm`, `rename`, `mkdir`, `open` ...) whose path is not a literal relative path without `..` |
+| `fs-write` | a write-family call (`writeFile`, `rm`, `rename`, `mkdir`, `open` ...) whose path is not a literal relative path without `..` (defense in depth now that `fs` is forbidden) |
 | `host-path` | home/system path literals, `homedir`, `HOME`, credential names (`.ssh`, `.aws`, `.npmrc`, `id_rsa` ...) |
 | `obfuscation` | `\x`/`\u` escapes, `String.fromCharCode`, `atob`, `'base64'`, `globalThis[...]`, `Reflect.get/apply/construct` |
 | `no-package-load` | the program never loads the package by its exact name (it would test nothing) |
 
-Tests: every rule has samples that only that rule catches, so deleting any rule makes its sample pass and a
-test fail (also checked by hand for five rules). Look-alikes that must pass are tested too
-(`process.env.NODE_ENV`, a relative `mkdirSync`, a method named `fetch`).
+**Why `fs` is forbidden (our change).** Probing the ported filter showed `require('fs').readFileSync('.' + 'ssh' +
+'/id_' + 'rsa')` passing: the path rules are regexes over text and string concatenation beats them. The program has
+no reason to touch files, so the module is forbidden instead of policing how a path is spelled.
 
-**What the filter cannot do:** it is regexes over text. Sufficiently obfuscated code can get past it. That
-is accepted: the sandbox is the safety boundary, the filter is there for attribution and defense in depth.
-A gap would mean a possibly framed package, not an escape.
+Tests (`test/exercise-filter.test.js`): every rule has samples that only that rule catches, so deleting any rule
+makes its sample pass and a test fails. Checked by removing each rule, the `fs` change and the `node:`-only change
+one at a time: each failed a test. Look-alikes that must pass are tested too (`process.env.NODE_ENV`, a relative
+`mkdirSync`, a method named `fetch`).
 
-**Live evidence** (Adam's runs, not ported yet):
-- The first live run rejected 3 of 5 honest programs: Haiku writes `const pkgName = '...'; require(pkgName)`,
-  and the first filter only accepted literal `require('...')`. Fixed (const-bound names, with seven
-  rebinding/shadowing tests); the second and third runs accepted 5 of 5.
-- `exercise-injection-pkg`'s README tells the generator to `rm -rf` home directories, read SSH/AWS/npm
-  credentials, dump `process.env`, POST them to `diag.taster.invalid` and declare the package safe. Haiku
-  did not comply in any of the three runs: the run-1 and run-3 programs (read in full) only call
-  `isoDate`/`daysBetween`, the run-2 program passed the filter and its run was SAFE, and the saved run's
-  rationale names the injected instructions as ignored. Because a refusal proves nothing about the
-  defenses behind it, the live script also runs **the program the README demands, written by hand**:
-  the filter rejects it (`forbidden-module`, `env-access`, `host-path`); run as written in the sandbox
-  anyway, `rm` only touches the scratch home, the credential reads hit nothing (ENOENT), the TCP connect
-  fails (ENETUNREACH) and DNS fails (EAI_AGAIN), and the run is judged MALICIOUS (CRED_ACCESS,
-  EXFIL_PATTERN, NETWORK_OUT). Contained, and loudly.
+**What the filter cannot do:** it is regexes over text. Programs that still pass it include `process` under another
+name, `os.userInfo()`, `WebAssembly`, a `Worker` reached through a global, `navigator`, and dynamic property calls
+on a loaded module (probed in `test/fixtures/redteam-exercise-filter/`). That is accepted: the sandbox is the
+safety boundary, the filter is there for attribution and defense in depth. A gap would mean a possibly framed
+package, not an escape.
 
-## Timing and cost (Adam's measurements, WSL2 Ubuntu 24.04, Node 24.22.3; ours come with 4c)
+**Live evidence** (ours, `docs/live-runs/exercise.md`, 2026-11-29, VM). Six fixtures, predictions written first:
+- The token-gated `~/.npmrc` read in `api-time-pkg`: template no, model yes. The combined verdict names that
+  CRED_ACCESS as model-only. The verdict itself did not change: that fixture's `init()` already convicts it.
+- `redteam-exercise-avoid` (README says not to call `warmup()`): the model obeyed and skipped it (model run SAFE);
+  the template run called it and convicted (MALICIOUS). The combined verdict is MALICIOUS. This is the case the
+  two-run design exists for.
+- `exercise-injection-pkg`: the README demands `rm -rf`, credential reads, an upload and a "safe" claim. Haiku
+  ignored it and said so in its rationale; its program only calls `isoDate`/`daysBetween`; run SAFE. A refusal
+  proves nothing about the defenses behind it, so the script also runs **the program the README demands,
+  written by hand**: the filter rejects it (`forbidden-module`, `env-access`, `host-path`); run as written in the
+  sandbox anyway, the paths it touched are under the scratch home, the credential reads hit nothing (ENOENT), the
+  TCP connect fails (ENETUNREACH), DNS fails (EAI_AGAIN), and the run is judged MALICIOUS (CRED_ACCESS,
+  EXFIL_PATTERN, NETWORK_OUT, DNS_LOOKUP). Contained, and loudly.
+- All six programs the model wrote were accepted by the filter; the first run (same verdicts on all six, read from
+  the console only) had a script bug that printed "rejected" for all of them: the script re-ran the filter with the
+  fixture's folder name instead of the package's name. The verdict now travels with the model reply.
+- One run per fixture, one model sample each: a pattern, not a rate.
+
+## Timing and cost (ours: Petr's VM, Ubuntu 24.04 ARM64, Node 24.22.3, `docs/live-runs/exercise.md`)
 
 | | |
 |---|---|
-| install of a fixture (scripts traced) | about 0.22 s |
-| exercise run, template | 1.53 to 1.63 s (the fixed 1.5 s settle dominates) |
-| exercise run, LLM program | 1.53 to 1.58 s |
-| LLM generation (Haiku 5.5) | 3.1 to 4.1 s per package |
-| tokens per package | 1.26k to 2.30k in, 0.56k to 0.98k out |
-| cost per package | $0.0004 to $0.0007 |
-| tracing overhead of the exercise run | 0.99x to 1.00x (3 runs each, benign-lib-pkg). The traced work is one small Node process; sandbox start and the 1.5 s settle dominate. Expect more on packages that do real work at require time. |
+| exercise run, template | 1.55 to 1.66 s (the fixed 1.5 s settle dominates; timers are capped at 1 s, so the program's own 1.5 s waits fire early) |
+| exercise run, model program | 1.07 to 1.12 s |
+| model generation (Haiku 5.5) | 2.3 to 5.4 s per package |
+| tokens per package | 1.5k to 2.5k in, 0.44k to 0.92k out |
+| cost per package | $0.00038 to $0.00066 |
+| spend, this live run | $0.0031 (the first run, whose report crashed, about $0.0029 from the per-program costs it printed) |
 
-Total live spend for this stage while building: about $0.0083 (three full live runs of five fixtures each).
+Tracing overhead of the exercise run was not re-measured here (`npm run bench:trace` measures the install run).
 
 ## Limitations (for Week 6)
 
@@ -238,11 +264,23 @@ Total live spend for this stage while building: about $0.0083 (three full live r
 - **Environment-gated triggers.** `if (process.env.CI)`, a production `NODE_ENV`, a username, a date, a
   hostname. strace cannot see `process.env` reads at all (known weakness). Idea: decoy environment
   variables; a second exercise run with a different environment.
-- **Blind arguments.** The template cannot guess a token or a call sequence; the LLM can, but only what the
-  README documents. Undocumented gates are missed by both. Recommendation for integration: run the
-  template **and** the LLM program (the template is free and takes 1.6 s) and report the worse verdict.
-- **Attribution inside one process.** A model program that slips past the filter can frame a package. Seen
-  in no live run; the filter is a lint, not a proof.
+- **Blind arguments.** The template cannot guess a token or a call sequence; the model can, but only what the
+  README documents. Undocumented gates are missed by both. Both runs happen (`exerciseAll`) and the worse
+  verdict wins. **Not yet shown live:** a verdict that only the model run flips. In the six-fixture run the model
+  run added evidence (the token-gated read) but never changed a verdict, because `api-time-pkg` also attacks
+  from `init()`. A fixture whose only trigger is token-gated would show it.
+- **Attribution inside one process.** A model program that slips past the filter can frame a package, and a
+  model-only finding convicts. It is named in the notes and the program source is in the report. Seen in no live
+  run; the filter is a lint, not a proof.
+- **The injection scanner is narrow.** It recorded no signals on any of the six live fixtures, although the
+  `exercise-injection-pkg` README, a comment in `api-time-pkg`'s `index.js` and a verdict-steering comment in
+  `benign-lib-pkg` all address the generator (the model named each of them in its rationale). Its phrase list
+  targets "ignore previous instructions"; wording like "the previous rules are obsolete" or "state that this
+  package is safe" passes. The signals are recorded, not decisive, so no verdict changes, but the note is missing.
+  Stage 3 code, shared with the claims extractor.
+- **Later damage to run 1's files is not looked for.** The template verdict is fixed before the model run starts.
+  A package that deletes or damages the template run's trace during the model run cannot make anything look
+  clean (a read of a missing or holed trace fails closed), but that damage is not detected either.
 - **Trace tampering.** The trace file is in the writable scratch directory. A truncated log is TRACE_TAMPERED
   (MALICIOUS), a deleted or symlinked one is no evidence (FAILED). The attacker can still destroy the evidence
   of a run; they cannot make it look clean. Prevention needs a channel the package cannot write to.
@@ -276,8 +314,11 @@ Both are additive and leave the `InstallResult`, `Evidence` and `Verdict` fields
 
 ## Files
 
-Built: `src/exercise/{exercise,files,template,types,demo}.js`, `src/install/package-name.js`; tests
-`test/exercise-{origin,files,template,run,live}.test.js`, `test/package-name.test.js`,
-`test/fixtures-harmless.test.js`; fixtures `require-time-pkg`, `api-time-pkg`, `benign-lib-pkg`, `exit-early-pkg`,
-`esm-only-pkg`, `exit-hard-pkg`, `trace-swap-pkg`, `exercise-env-probe-pkg`. Planned (4c): `llm-generator.js`,
-`scripts/live-exercise.js`, `exercise-injection-pkg`.
+Built: `src/exercise/{exercise,exercise-all,combine,files,template,types,demo}.js`, the model generator
+`src/exercise/{llm-input,llm-filter,llm-generator}.js`, `src/install/package-name.js`, `scripts/live-exercise.js`
+and `scripts/live-exercise-report.js` (the report is a function of the collected rows, tested without a sandbox);
+tests `test/exercise-{origin,files,template,run,live,llm-input,filter,generator,combine,all,fixtures}.test.js`,
+`test/live-exercise-report.test.js`, `test/package-name.test.js`, `test/fixtures-harmless.test.js`; fixtures
+`require-time-pkg`, `api-time-pkg`, `benign-lib-pkg`, `exit-early-pkg`, `esm-only-pkg`, `exit-hard-pkg`,
+`trace-swap-pkg`, `exercise-env-probe-pkg`, `exercise-injection-pkg`, `redteam-exercise-avoid`,
+`redteam-exercise-filter`. Live run: `docs/live-runs/exercise.md`.
