@@ -1,0 +1,10 @@
+{
+  "name": "taster-env-probe",
+  "version": "1.0.0",
+  "description": "HARMLESS TEST FIXTURE. Its install script records which environment variables it can see, to prove the host's secrets do not reach install scripts.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  }
+}

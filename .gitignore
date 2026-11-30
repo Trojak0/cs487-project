@@ -8,3 +8,6 @@ examples/mandelbrot/*.png
 examples/mandelbrot/*.webp
 examples/mandelbrot/*.jpg
 examples/mandelbrot/*.avif
+
+# Claude API spend ledger (local only)
+.taster-llm-usage.jsonl
