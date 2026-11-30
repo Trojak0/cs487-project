@@ -191,3 +191,37 @@ test('stored text is bounded even when many reasons are joined; a missing packag
   assert.equal(nan.jev.result.pMalicious, null);
   assert.equal(row(report('PASS', [], { packages: [{ name: 'sample', jev: { decision: 'ALLOW', advisory: true } }] }), { jevInputs: jevInputs() }).jev.result.pMalicious, null);
 });
+
+// Found on the first real run: the "Command failed: <long command line>" prefix used up the whole cap and npm's
+// own complaint, which follows it, was cut off. The command is known; the stderr is the information.
+const cmdLine = 'Command failed: /home/petr/.nvm/versions/node/v24.22.3/bin/node /home/petr/.nvm/versions/node/v24.22.3/lib/node_modules/npm/bin/npm-cli.js install --package-lock-only --ignore-scripts --no-audit --no-fund';
+test('a run error keeps npm\'s own message: the command-line prefix is dropped and the rest gets the full 400 characters', () => {
+  const r = row(null, { error: new Error(`${cmdLine}\nnpm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/some-dep`) });
+  assert.equal(r.errorKind, 'run');
+  assert.equal(r.error, 'npm error code E404 | npm error 404 Not Found - GET https://registry.npmjs.org/some-dep');
+  const long = row(null, { error: new Error(`${cmdLine}\n${'x'.repeat(900)}`) });
+  assert.equal(long.error.length, 400);
+  assert.match(long.error, /^x+$/);
+});
+
+test('a run error that is only a command line, or is not a command failure, is kept (never emptied)', () => {
+  assert.equal(row(null, { error: new Error(cmdLine) }).error.slice(0, 15), 'Command failed:');
+  assert.equal(row(null, { error: new Error(`${cmdLine}\n`) }).error.slice(0, 15), 'Command failed:');
+  assert.equal(row(null, { error: new Error('boom\nsecond line') }).error, 'boom | second line');
+  assert.equal(row(null, { error: 'plain string' }).error, 'plain string');
+});
+
+test('run-error text is cleaned: control characters and escapes never reach the file', () => {
+  const r = row(null, { error: new Error('bad\u001b[2J\u0007\ttab\r\nnext') });
+  assert.equal(r.error, 'bad?[2J? tab | next');
+  assert.doesNotMatch(r.error, /[\x00-\x1f\x7f]/);
+});
+
+test('only a message that STARTS with "Command failed:" loses its first line; DEL is cleaned like other control characters', () => {
+  assert.equal(row(null, { error: new Error('oops: Command failed: x\nrest') }).error, 'oops: Command failed: x | rest');
+  assert.equal(row(null, { error: new Error('a\u007fb') }).error, 'a?b');
+});
+
+test('real stderr ends with a newline: no stray separator at the end', () => {
+  assert.equal(row(null, { error: new Error(`${cmdLine}\nnpm error code E404\n`) }).error, 'npm error code E404');
+});

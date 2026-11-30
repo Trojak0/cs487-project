@@ -18,6 +18,21 @@ export const classifyOutcome = (outcome) => (typeof outcome === 'string' && Obje
 const clean = (s) => cleanText(s ?? '');
 
 /**
+ * The text of an error that stopped the pipeline. Unlike a short field, this has to keep a whole message: node's
+ * "Command failed: <command line>" puts the command first and the tool's own complaint (the useful part) after it,
+ * so the command line, which we already know, is dropped before the cap is applied. Newlines become " | ".
+ */
+function cleanRunError(e) {
+  let m = String(e instanceof Error ? e.message : e ?? 'no report and no error');
+  if (m.startsWith('Command failed:')) {
+    const nl = m.indexOf('\n');
+    const rest = nl >= 0 ? m.slice(nl + 1).trim() : '';
+    if (rest) m = rest;
+  }
+  return m.replace(/\r?\n/g, ' | ').replace(/\t/g, ' ').replace(/[\x00-\x1f\x7f]/g, '?'); // buildRow applies the cap
+}
+
+/**
  * @param {Object} a
  * @param {Object} a.draw       the sample's row from the draw (id, name, version, label, subtype)
  * @param {Object} [a.fetched]  its fetch record (status, lifecycle, ...); missing is a fetch failure
@@ -40,7 +55,7 @@ export function buildRow({ draw, fetched, report, jevInputs, error, elapsedMs })
   } else if (!report) {
     category = 'could-not-run';
     errorKind = 'run';
-    errText = clean(error instanceof Error ? error.message : error ?? 'no report and no error');
+    errText = cleanRunError(error);
   } else {
     outcome = typeof report.outcome === 'string' ? report.outcome : null;
     category = classifyOutcome(report.outcome);
