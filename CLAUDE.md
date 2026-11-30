@@ -24,6 +24,7 @@ Stage numbers match the proposal. Status of each is in `docs/STATUS.md`. The con
 | `Evidence` | `src/trace/types.js` | `normalizeTrace()` in `src/trace/normalize.js` |
 | `Verdict` | `src/verdict/types.js` | `judge()` in `src/verdict/verdict.js` |
 | `Claims` | `src/claims/types.js` | `extractClaims()` in `src/claims/claims.js` (stage 3; consumed by stage 7) |
+| `Comparison` | `src/compare/types.js` | `compareClaims()` in `src/compare/compare.js` (stage 7; claims against the install and exercise Evidence) |
 
 `InstallRequest.source` has three kinds: `tarball` (one package: demos, dataset samples), `project` (a whole project's tree, used by `taster check`; see `docs/design-taster-check.md`) and `registry` (not built: needs the egress proxy).
 
@@ -96,6 +97,7 @@ npm run demo:install      # harmless package: expect verdict SAFE
 npm run demo:hostile      # simulated malicious package: expect MALICIOUS
 npm run demo:dep-hostile  # clean package, hostile dependency: expect MALICIOUS
 npm run demo:exercise      # require-time attack: install SAFE, exercise run MALICIOUS (also --fixture=api-time-pkg, benign-lib-pkg)
+npm run live:compare       # stage 7 on real traces, claims from the static extractor or hand-written cover stories, predictions checked (VM, no API key); writes docs/live-runs/compare.md
 npm run live:exercise      # the whole stage 4 with the real model on six fixtures (needs the VM and an API key in .env); writes docs/live-runs/exercise.md
 npm run bench:trace       # tracing overhead
 npm run eval:select       # redraw the malicious sample list (needs a dataset clone; see docs/STATUS.md)
