@@ -2,16 +2,18 @@
 // Contract: src/claims/types.js. Design and threat model: docs/design-claims.md.
 //
 //   bundle (bundle.js)  ->  injection scan (injection.js)  ->  static extractor (static.js)
-//
-// This is the deterministic half (stage 3a). The model half (3b) plugs in after the static extractor and
-// falls back to it on ANY failure, so what is here is also the fallback. Deterministic facts (declared
-// install scripts, injection signals, static code findings) are always included, so a model can add detail
-// later but never erase them.
+//                                                          \->  LLM extractor (llm.js + validate.js), if allowed
+//                                                               falls back to static on ANY failure
+// The output is the same Claims shape either way. Deterministic facts (declared install scripts, injection
+// signals, the static code findings) are always included, so the model can add detail but never erase them.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { callJson, llmAvailable, DEFAULT_MODEL } from '../llm/claude.js';
 import { buildBundle, safePath } from './bundle.js';
 import { scanInjection } from './injection.js';
 import { declaredStatements, lifecycleOf, staticStatements } from './static.js';
+import { LLM_SCHEMA, boundaryToken, systemPrompt, userPrompt } from './llm.js';
+import { validateLlmClaims } from './validate.js';
 import { escapeText } from './text.js';
 
 // npm's rules for a package name (lowercase, url-safe, optional @scope/). Checked before the name is used
@@ -33,7 +35,7 @@ export function packageDirOf(r) {
   return r.installDir;
 }
 
-/** Statements in, statements with ids out: d = declared (package.json), s = static (code and README). */
+/** Statements in, statements with ids out: d = declared (package.json), s = static, c = model. */
 function withIds(groups) {
   const out = [];
   for (const [prefix, list] of groups) list.forEach((s, i) => out.push({ id: `${prefix}${i + 1}`, ...s }));
@@ -41,9 +43,25 @@ function withIds(groups) {
 }
 
 /**
+ * Static statements the model did not already make, matched loosely (same category, polarity, file and
+ * basis). The model often says 'import' where the regex can only say 'runtime', so `when` is not compared.
+ */
+function notCoveredBy(modelStatements, staticList) {
+  const key = (s) => `${s.category}|${s.polarity}|${s.source.file}|${s.basis}`;
+  const have = new Set(modelStatements.map(key));
+  return staticList.filter((s) => !have.has(key(s)));
+}
+
+/**
  * @param {import('../install/types.js').InstallResult | string} input  an InstallResult, or a package directory
- * @param {{ limits?: Partial<import('./bundle.js').DEFAULT_LIMITS> }} [opts]
- * @returns {Promise<import('./types.js').Claims>}
+ * @param {{ llm?: boolean, client?: any, model?: string, ledger?: string, withUsage?: boolean,
+ *           limits?: Partial<import('./bundle.js').DEFAULT_LIMITS> }} [opts]
+ *        llm: false forces the static extractor (so does TASTER_NO_LLM=1). client: an injected fake for
+ *        tests (then no key is needed and nothing is written to the spend ledger).
+ * @returns {Promise<import('./types.js').Claims & { _llm?: { usage: Object, usd: number, ms: number } }>}
+ *          `_llm` is NOT part of the contract: a non-enumerable property (so JSON and key checks never see it),
+ *          set only with opts.withUsage, for the live-run script's cost and latency table. `raw` is the
+ *          model's reply before validation, saved so validation changes can be replayed on real output.
  */
 export async function extractClaims(input, opts = {}) {
   const notes = [];
@@ -70,16 +88,57 @@ export async function extractClaims(input, opts = {}) {
   if (Array.isArray(manifest.bundleDependencies ?? manifest.bundledDependencies) || existsSync(join(dir, 'node_modules'))) {
     notes.push('dependencies (bundled or installed) are not part of these claims; each package gets its own');
   }
+  const injectionSignals = scanInjection(bundle.files);
+  const declared = declaredStatements(lifecycle);
   const stat = staticStatements(bundle.files, manifest);
   notes.push(...stat.notes);
-  return {
+
+  const base = {
     package: { name: escapeText(manifest.name ?? 'unknown', 214), version: escapeText(manifest.version ?? '0.0.0', 64) },
     declared: lifecycle,
-    purpose: typeof manifest.description === 'string' ? escapeText(manifest.description) || null : null,
-    statements: withIds([['d', declaredStatements(lifecycle)], ['s', stat.statements]]),
-    extractor: 'static', model: null,
-    filesRead: bundle.files.map((f) => f.path),
-    injectionSignals: scanInjection(bundle.files),
-    notes,
+    filesRead: bundle.files.map((f) => f.label),
+    injectionSignals,
   };
+  const staticPurpose = typeof manifest.description === 'string' ? escapeText(manifest.description) || null : null;
+  const staticResult = (why) => {
+    if (why) notes.push(escapeText(`static extractor used: ${why}`, 300));
+    return {
+      ...base, purpose: staticPurpose,
+      statements: withIds([['d', declared], ['s', stat.statements]]),
+      extractor: 'static', model: null, notes,
+    };
+  };
+
+  if (opts.llm === false) return staticResult(null);
+  if (process.env.TASTER_NO_LLM === '1') return staticResult('TASTER_NO_LLM=1');
+  if (!opts.client && !llmAvailable()) return staticResult('no API key');
+  if (!bundle.files.length) return staticResult('no readable files to show the model');
+
+  let reply;
+  try {
+    const token = boundaryToken(bundle.files);
+    reply = await callJson({
+      purpose: 'claims', system: systemPrompt(token), user: userPrompt(bundle.files, token), schema: LLM_SCHEMA,
+      maxTokens: 4000, model: opts.model, client: opts.client, ledger: opts.ledger,
+    });
+  } catch (e) {
+    return staticResult(`LLM call failed (${e.message})`);
+  }
+  let v;
+  try {
+    v = validateLlmClaims(reply.data, bundle.files);
+  } catch (e) {
+    return staticResult(`model reply rejected (${e.message})`);
+  }
+  notes.push(...v.notes, ...v.suspicions.map((s) => `model suspicion: ${s}`));
+  const extra = notCoveredBy(v.statements, stat.statements);
+  if (extra.length) notes.push(`${extra.length} static finding(s) the model did not report were kept (ids s*)`);
+  const claims = {
+    ...base,
+    purpose: v.purpose ?? staticPurpose,
+    statements: withIds([['d', declared], ['c', v.statements], ['s', extra]]),
+    extractor: 'llm', model: reply.model ?? opts.model ?? DEFAULT_MODEL, notes,
+  };
+  if (opts.withUsage) Object.defineProperty(claims, '_llm', { value: { usage: reply.usage, usd: reply.usd, ms: reply.ms, raw: reply.data }, enumerable: false });
+  return claims;
 }

@@ -14,7 +14,7 @@
 // means stage 7 calls observed behavior "undeclared" instead of "documented", which is the safe direction.
 //
 // Every string taken from the package is escaped (escapeText) before it goes into a statement.
-import { escapeText } from './text.js';
+import { escapeText, fileLabel } from './text.js';
 
 const INSTALL_EVENTS = ['preinstall', 'install', 'postinstall'];
 
@@ -217,7 +217,7 @@ export function staticStatements(files, manifest = {}) {
         if (!has(f.text, a.re) || said.has(`${a.category}|${a.when}`)) continue;
         said.add(`${a.category}|${a.when}`);
         statements.push({ category: a.category, polarity: 'does-not', when: a.when, text: a.text, hints: {},
-          source: { file: f.path, quote: quoteFor(f.text, a.re) }, basis: 'documented' });
+          source: { file: f.label ?? fileLabel(f.path), quote: quoteFor(f.text, a.re) }, basis: 'documented' });
       }
       if (NO_DEPS.test(f.text)) {
         const deps = Object.keys(manifest.dependencies ?? {}).length;
@@ -230,7 +230,7 @@ export function staticStatements(files, manifest = {}) {
     const when = f.role.startsWith('install-script') ? 'install' : 'runtime';
     const hints = codeHints(code);
     const push = (category, text, keys, re) => statements.push({ category, polarity: 'does', when,
-      text: escapeText(text), hints: pick(hints, keys), source: { file: f.path, quote: quoteFor(code, re) }, basis: 'inferred' });
+      text: escapeText(text), hints: pick(hints, keys), source: { file: f.label ?? fileLabel(f.path), quote: quoteFor(code, re) }, basis: 'inferred' });
 
     const netMods = uniq(all(code, NET_MODULES));
     const netGlobals = uniq(all(code, NET_GLOBALS));

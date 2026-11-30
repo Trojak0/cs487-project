@@ -1,9 +1,12 @@
 # Design: stage 3, claims extraction
 
-**Status:** adopted in two pieces. **3a (done):** `text`, `types`, `bundle`, `injection`, `static`, and `extractClaims()`
-with the static extractor only. **3b (next):** the model half (`llm.js`, `validate.js`, replayed real replies).
-Originally Adam's overnight build (2026-11-28); sections on the model describe 3b and are not in the code yet.
-Code: `src/claims/`. Contract: `src/claims/types.js` (`Claims`). Tests: `test/claims.test.js`, `test/claims-holes.test.js`.
+**Status:** adopted in two pieces, both merged-or-pending as noted in `docs/STATUS.md`. **3a:** `text`, `types`, `bundle`,
+`injection`, `static`, and the static path of `extractClaims()`. **3b:** the model half (`llm.js`, `validate.js`, the
+model branch of `claims.js`, recorded real replies, `scripts/live-claims.js`).
+Originally Adam's overnight build (2026-11-28). Model names, costs and "not fooled" results quoted below are
+Adam's reported runs on his machine, NOT ours; our own live run is recorded in `docs/live-runs/` once made.
+Code: `src/claims/`. Contract: `src/claims/types.js` (`Claims`). Tests: `test/claims.test.js`,
+`test/claims-holes.test.js`, `test/claims-llm.test.js`.
 
 ## Goal
 
@@ -203,7 +206,15 @@ self-labels were moved out of the files it is shown. Real replies are replayed i
    code between the markers and the static extractor reported nothing. `stripComments` is now a scanner that knows
    strings, template literals and regex literals. When it is unsure it keeps text (over-reports) rather than removing it.
 2. **File names are attacker text too.** `scanInjection` now also scans each file's NAME (separators and camelCase read
-   as words), reported as `path:<id>` signals. Revealing invisible characters in paths inside the prompt is part of 3b.
+   as words), reported as `path:<id>` signals.
+3. **File names reached the prompt raw.** `JSON.stringify` does not escape bidi or zero-width characters. Every file now
+   has one label (`fileLabel` in `text.js`: hidden and control characters written as `[U+XXXX]`, nothing else
+   changed). The prompt, the validator's file check and every field of `Claims` (`filesRead`, `source.file`,
+   `injectionSignals[].file`) use the label; the raw name never leaves the bundle. A label could collide with a real
+   name that literally contains `[U+202E]`; that only makes that one file ambiguous.
+4. **Tests added for the model half:** the API key never appears in the request, and `src/claims/` imports nothing
+   that can run package code (an allow-list of import specifiers). Stage 3 reads package files and never executes
+   them, so it needs no sandbox and no env-isolation test; stage 4 (which does run code) will.
 
 ## Limitations
 
