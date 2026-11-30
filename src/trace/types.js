@@ -7,6 +7,9 @@
 /**
  * Where an event came from.
  *   'lifecycle:<package>:<event>'  an install script, e.g. 'lifecycle:left-pad:postinstall' (dependencies included)
+ *   'exercise:<package>'           the stage 4 exercise run: the test program with <package> loaded in it
+ *                                  (source 'exercise'; every process in that trace carries it;
+ *                                  'exercise:unknown' if the caller did not name the package)
  *   'lifecycle:unknown'            an install script whose package could not be identified (treated as suspicious)
  *   'npm'                          npm's own behavior (only present when the trace was wider than scripts-only)
  * @typedef {string} Origin
