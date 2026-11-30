@@ -50,6 +50,34 @@ export function mergeVerdicts(verdicts) {
 }
 
 /**
+ * The rules verdicts that DECIDE for one package: its install scripts, its load run, and any API run the
+ * rules call MALICIOUS. An API run's MEDIUM/LOW findings are left out (they stay in the report, in compare and
+ * in Jev's features): we called its exports with made-up arguments, and opening a server or connecting
+ * somewhere is what many APIs are for (esbuild.serve() listens on 0.0.0.0:8000; measured). Credential access,
+ * persistence and exfiltration are never an API's job, so HIGH still decides.
+ * This is the same rule combineOutcome applies to the exercise runs, and it is the baseline Jev reads: "Jev
+ * agrees with the rules" then means the rules that actually decide the outcome, not a stricter or looser set.
+ * @param {{ install: import('../verdict/types.js').Verdict|null, runs?: Array<{ kind: string, verdict: import('../verdict/types.js').Verdict|null }> }} input
+ */
+export function decisiveRules({ install, runs = [] }) {
+  return mergeVerdicts([install, ...runs.filter((r) => r.kind === 'load' || r.verdict?.verdict === 'MALICIOUS').map((r) => r.verdict)]);
+}
+
+/**
+ * The one exercise run Jev reads: the worst verdict wins (a run with no verdict counts as SAFE here; the
+ * outcome already FAILs it). Ties go to the template API run, which exercises the most code; a full tie keeps
+ * the earlier run. Why one run: the features are a fixed-size vector, and "the worst thing it did" is the
+ * question (a limit recorded in STATUS: Jev does not see the other runs).
+ * @template {{ kind: string, generator: string, verdict: import('../verdict/types.js').Verdict|null }} R
+ * @param {R[]} [runs]
+ * @returns {R|null}
+ */
+export function worstExerciseRun(runs = []) {
+  const rank = (r) => VERDICT_RANK[r.verdict?.verdict ?? 'SAFE'] * 10 + (r.kind === 'api' && r.generator === 'template' ? 1 : 0);
+  return runs.reduce((w, r) => (!w || rank(r) > rank(w) ? r : w), null);
+}
+
+/**
  * Decide the project's outcome from every stage's result. Each reason names the stage that raised it, so the
  * report can say which stage caught what.
  *

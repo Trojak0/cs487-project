@@ -9,7 +9,8 @@
 //     4 exercise (load run, template API run, model API run)          sandbox, traced (src/exercise/runs.js)
 //   for every installed package:
 //     7 compare  (its claims vs ITS install scripts + ITS exercise runs)
-//     8b Jev     NOT WIRED IN YET: the report has the slot (jev: null) and combineOutcome the hook
+//     8b Jev     all of the above in one learned judgment, with the rules that decide as the floor. ADVISORY while
+//                its weights are a placeholder: shown in the report, ignored by combineOutcome (outcome.js)
 //   ─► combineOutcome(): PASS / BLOCKED / REVIEW / FAILED, with the stage that decided it (outcome.js)
 //
 // Why per package and not per project: claims, metadata and compare are about ONE package's story and behavior.
@@ -31,7 +32,8 @@ import { llmWanted } from '../exercise/llm-generator.js';
 import { compareClaims } from '../compare/compare.js';
 import { spentUsd } from '../llm/claude.js';
 import { directDependencies, filterEvidence, listPackages, ownScripts, scriptNamesOf } from './packages.js';
-import { combineOutcome, mergeVerdicts } from './outcome.js';
+import { jevJudge } from '../jev/jev.js';
+import { combineOutcome, decisiveRules, mergeVerdicts, worstExerciseRun } from './outcome.js';
 import { pool, wantsLlmClaims } from './policy.js';
 
 const DEFAULT_CONCURRENCY = 4;
@@ -59,7 +61,7 @@ const msg = (e) => (e instanceof Error ? e.message : String(e));
  * @param {(line: string) => void} [opts.progress]  one line per stage as it starts
  * @param {(pkg: { name: string, version: string }, run: object) => void} [opts.onRun]  (the run in the report's shape)
  *                                    called as each exercise run finishes (live -v lines)
- * @param {Object} [opts.deps]        tests only: replace installPackage, exerciseRuns, checkMetadata, extractClaims, compareClaims
+ * @param {Object} [opts.deps]        tests only: replace installPackage, exerciseRuns, checkMetadata, extractClaims, compareClaims, jevJudge
  * @returns {Promise<Object>}  the report (see finish()). Throws when the project cannot be prepared (no
  *                             package.json, an unsupported dependency source): the caller reports FAILED.
  */
@@ -67,7 +69,7 @@ export async function checkProject(dir, opts = {}) {
   const { fast = false, deep = false, envVariants = false, concurrency = DEFAULT_CONCURRENCY, client, ledger, model, sandbox, available, onRun } = opts;
   // install.js loads the MXC SDK as soon as it is imported, so it is imported only when it is really used:
   // a test that injects its own installPackage never needs the SDK.
-  const deps = { installPackage: opts.deps?.installPackage ?? (await import('../install/install.js')).installPackage, exerciseRuns, checkMetadata, extractClaims, compareClaims, ...opts.deps };
+  const deps = { installPackage: opts.deps?.installPackage ?? (await import('../install/install.js')).installPackage, exerciseRuns, checkMetadata, extractClaims, compareClaims, jevJudge, ...opts.deps };
   const want = opts.llm === false ? { use: false, why: 'LLM disabled by option' } : llmWanted({ llm: opts.llm, client, available });
   const llm = want.use;
   const progress = opts.progress ?? (() => {});
@@ -221,8 +223,29 @@ export async function checkProject(dir, opts = {}) {
         exercise: p.exercise.verdict,
       };
     } catch (e) { p.rules = { install: null, exercise: p.exercise.verdict }; p.stageErrors.push({ stage: 'rules', error: msg(e) }); }
-    p.jev = null; // stage 8b is not wired in yet
   }
+
+  // ---- stage 8b Jev, per package ------------------------------------------------------------------------------
+  // Its own loop and timing, after every package has its rules and comparison. Jev reads the rules that DECIDE
+  // (decisiveRules: install scripts, the load run, any MALICIOUS API run), so "agrees with the rules" means the
+  // same rules combineOutcome uses, and one exercise trace: the worst run's (worstExerciseRun).
+  progress('stage 8b Jev: one learned judgment per package (advisory until it is trained on real data)');
+  t = Date.now();
+  for (const p of pkgs) {
+    try {
+      p.jev = deps.jevJudge({
+        installEvidence: p.installEvidence, exerciseEvidence: worstExerciseRun(p.exercise.runs)?.result.evidence ?? undefined,
+        metadata: p.metadata, claims: p.claims ?? undefined, comparison: p.comparison,
+        rulesVerdict: decisiveRules({ install: p.rules.install, runs: p.exercise.runs }),
+      });
+    } catch (e) {
+      // A Jev that crashed must not leave a clean PASS: it only ever adds reasons, so the crash is FAILED.
+      p.jev = null;
+      p.stageErrors.push({ stage: 'jev', error: msg(e) });
+      notes.push(`Jev failed for ${id(p)}: ${msg(e)}`);
+    }
+  }
+  timings.jev = elapsed(t);
 
   const { outcome, reasons } = combineOutcome({ installError: install.error, traced: true, projectVerdict, packages: pkgs });
   timings.total = elapsed(t0);
