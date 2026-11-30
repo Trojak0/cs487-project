@@ -1,0 +1,7 @@
+{
+  "name": "taster-api-time-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation of a package that is clean on install and on require(), and attacks only when its API is called. Nothing it touches is real (see index.js).",
+  "main": "index.js",
+  "license": "MIT"
+}

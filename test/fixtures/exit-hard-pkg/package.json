@@ -1,0 +1,7 @@
+{
+  "name": "taster-exit-hard-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation of a package that ends the process in a way the exercise program's process.exit stub does not catch (process.reallyExit). Nothing it touches is real (see index.js).",
+  "main": "index.js",
+  "license": "MIT"
+}

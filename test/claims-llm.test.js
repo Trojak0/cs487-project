@@ -285,7 +285,7 @@ test('stage 3 only reads package files: src/claims/ imports nothing that can run
     const src = readFileSync(join(dir, `${f}.js`), 'utf8');
     for (const m of src.matchAll(/^import\s[^;]*?from\s+'([^']+)'/gm)) {
       imports++;
-      assert.ok(m[1].startsWith('./') || m[1] === '../llm/claude.js' || allowed.has(m[1]), `${f}.js imports ${m[1]}`);
+      assert.ok(m[1].startsWith('./') || m[1] === '../llm/claude.js' || m[1] === '../install/package-name.js' /* one pure regex, nothing that runs */ || allowed.has(m[1]), `${f}.js imports ${m[1]}`);
     }
     assert.ok(!dangerous.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')), `${f}.js has a dynamic-code call`);
   }

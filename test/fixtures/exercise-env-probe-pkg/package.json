@@ -1,0 +1,7 @@
+{
+  "name": "taster-exercise-env-probe-pkg",
+  "version": "1.0.0",
+  "description": "HARMLESS TEST FIXTURE. When require()d it records which environment variables it can see, to prove the host's secrets do not reach the exercise run.",
+  "main": "index.js",
+  "license": "MIT"
+}

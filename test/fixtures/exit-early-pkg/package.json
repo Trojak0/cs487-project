@@ -1,0 +1,7 @@
+{
+  "name": "taster-exit-early-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation of a package that tries to end its analysis early: on require() it schedules a credential read and then calls process.exit(0). Nothing it touches is real (see index.js).",
+  "main": "index.js",
+  "license": "MIT"
+}

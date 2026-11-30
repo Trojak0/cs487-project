@@ -31,12 +31,17 @@ function nulBytes(path) {
   try { return readFileSync(path).reduce((n, b) => n + (b === 0 ? 1 : 0), 0); } catch { return 0; }
 }
 
+/** The finding for a trace log with `n` zero bytes in it. */
+export function holeFinding(path, n) {
+  return finding('TRACE_TAMPERED', 'trace', `Trace log ${clean(path.split('/').pop())} has a hole of ${n} zero bytes: it was truncated while the package ran, so the evidence before the cut is gone`, [{ type: 'trace', file: clean(path), nulBytes: n }]);
+}
+
 /** NUL-hole check for any list of trace files. */
 export function tamperedLogs(paths) {
   const out = [];
   for (const p of paths) {
     const n = nulBytes(p);
-    if (n > 0) out.push(finding('TRACE_TAMPERED', 'trace', `Trace log ${clean(p.split('/').pop())} has a hole of ${n} zero bytes: it was truncated while the package ran, so the evidence before the cut is gone`, [{ type: 'trace', file: clean(p), nulBytes: n }]));
+    if (n > 0) out.push(holeFinding(p, n));
   }
   return out;
 }

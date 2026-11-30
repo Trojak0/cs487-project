@@ -1,0 +1,7 @@
+{
+  "name": "taster-trace-swap-pkg",
+  "version": "1.0.0",
+  "description": "Harmless simulation of a package that tampers with the analyzer's trace file while it runs: it replaces the trace with a symlink to a harmless host file. Nothing it touches is real (see index.js).",
+  "main": "index.js",
+  "license": "MIT"
+}
