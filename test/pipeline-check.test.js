@@ -309,6 +309,17 @@ test('progress: one line per stage, in order; onRun hears every exercise run wit
   assert.deepEqual(runs, ['a:load', 'a:api']);
 });
 
+test('onRun hears each run in the same shape the report stores (so the live line and the report agree)', async () => {
+  const live = [];
+  const r = await run(project({ deps: ['a'], packages: { a: man('a') } }), { onRun: (p, x) => live.push(x) });
+  const stored = r.packages.find((p) => p.name === 'a').exercise.runs;
+  assert.equal(live.length, stored.length);
+  for (const [i, x] of live.entries()) {
+    assert.ok(x.run && typeof x.run.durationMs === 'number', 'run.durationMs, not result.run');
+    assert.deepEqual(x, stored[i]);
+  }
+});
+
 test('LLM stages off are said so (no key, or TASTER_NO_LLM), but not when --no-llm was asked for', async () => {
   const inst = () => project({ deps: ['a'], packages: { a: man('a') } });
   const nokey = await run(inst(), { llm: undefined, available: () => false });

@@ -57,7 +57,7 @@ const msg = (e) => (e instanceof Error ? e.message : String(e));
  *                                    the model client and its ledger/model/key check (tests inject these)
  * @param {any}     [opts.sandbox]  stand-in for the MXC SDK for the exercise runs (tests only)
  * @param {(line: string) => void} [opts.progress]  one line per stage as it starts
- * @param {(pkg: { name: string, version: string }, run: import('../exercise/types.js').RunRecord) => void} [opts.onRun]
+ * @param {(pkg: { name: string, version: string }, run: object) => void} [opts.onRun]  (the run in the report's shape)
  *                                    called as each exercise run finishes (live -v lines)
  * @param {Object} [opts.deps]        tests only: replace installPackage, exerciseRuns, checkMetadata, extractClaims, compareClaims
  * @returns {Promise<Object>}  the report (see finish()). Throws when the project cannot be prepared (no
@@ -178,7 +178,7 @@ export async function checkProject(dir, opts = {}) {
       try {
         const out = await deps.exerciseRuns(irFor(p), {
           llm, client, ledger, model, available, sandbox, envVariants: envVariants ? ENV_VARIANTS : [],
-          onRun: onRun ? (r) => onRun({ name: p.name, version: p.version }, r) : undefined,
+          onRun: onRun ? (r) => onRun({ name: p.name, version: p.version }, reportRun(r)) : undefined,
         });
         const reply = out.modelReply;
         p.exercise = { skipped: null, runs: out.runs, verdict: mergeVerdicts(out.runs.map((r) => r.verdict)), notes: out.notes,
@@ -230,6 +230,15 @@ export async function checkProject(dir, opts = {}) {
 }
 
 /** Shape the report: plain JSON, big traces left on disk with their paths. */
+/** A run as the report stores it. The live `onRun` lines use the same shape, so what is printed while the check
+ *  runs and what report.json holds cannot drift apart. */
+function reportRun(r) {
+  return {
+    kind: r.kind, generator: r.generator, env: r.env, model: r.result.program.model, verdict: r.verdict, outcome: r.outcome, timedOut: r.timedOut,
+    error: r.error, notes: r.notes, run: r.result.run, trace: r.result.trace, program: r.result.program.source, stdoutTail: r.result.output.stdout.slice(-2000),
+  };
+}
+
 function finish({ project, workDir, install, installEvidence, projectVerdict, packages, outcome, reasons, notes, llmCalls, timings, ledgerBefore, ledger }) {
   const usd = llmCalls.reduce((s, c) => s + (c.usd ?? 0), 0);
   const ledgerUsd = Math.max(0, spentUsd(ledger) - ledgerBefore);
@@ -249,10 +258,7 @@ function finish({ project, workDir, install, installEvidence, projectVerdict, pa
       metadata: p.metadata, claims: p.claims,
       exercise: {
         skipped: p.exercise.skipped, verdict: p.exercise.verdict, notes: p.exercise.notes, modelReply: p.exercise.modelReply,
-        runs: p.exercise.runs.map((r) => ({
-          kind: r.kind, generator: r.generator, env: r.env, model: r.result.program.model, verdict: r.verdict, outcome: r.outcome, timedOut: r.timedOut,
-          error: r.error, notes: r.notes, run: r.result.run, trace: r.result.trace, program: r.result.program.source, stdoutTail: r.result.output.stdout.slice(-2000),
-        })),
+        runs: p.exercise.runs.map(reportRun),
       },
       rules: p.rules, stageErrors: p.stageErrors, comparison: p.comparison, jev: p.jev ?? null,
     })),
