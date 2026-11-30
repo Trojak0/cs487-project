@@ -155,3 +155,12 @@ test('colour: off by default in tests; with color on, only the RESULT line is co
   assert.match(result, /^\x1b\[1;31mRESULT: BLOCKED.*\x1b\[0m$/);
   assert.equal(col.text.replace(/\x1b\[[0-9;]*m/g, ''), plain.text);
 });
+
+test('--json carries each package\'s Jev result in full, advisory flag and notes included; the human report shows the JEV column', async () => {
+  const jev = { label: 'SAFE', pMalicious: 0.02, confidence: 0.98, decision: 'ALLOW', advisory: true, explanation: [], rules: verdict('SAFE'), model: { id: 'jev-lr-placeholder-v1', trainedOn: 'x', samples: 256 }, notes: ['advisory: x'] };
+  const rep = report();
+  rep.packages[0].jev = jev;
+  const j = JSON.parse((await go(['check', '--json'], { rep })).text);
+  assert.deepEqual(j.packageReports[0].jev, jev);
+  assert.match((await go(['check'], { rep })).text, /CLAIMS\/CMP +JEV\n.*ALLOW~/);
+});

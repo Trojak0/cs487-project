@@ -3,6 +3,7 @@
 // finding summaries, notes, errors, the model's program, the program's output, install stderr) is attacker-
 // controlled, so nothing is printed without passing through `printable` (design principle 5).
 import { join } from 'node:path';
+import { renderJev } from '../jev/jev.js';
 import { envLabel } from '../pipeline/outcome.js';
 
 /** Printable ASCII only, so a hostile name cannot inject terminal escape sequences or hide text. */
@@ -24,6 +25,19 @@ const metaFindings = (p) => arr(p.metadata?.findings).filter((f) => f?.severity 
 const CELL_RANK = ['SAFE', 'SUSP', 'UNK', 'FAIL', 'MAL'];
 const cellOf = (run) => (!run.verdict ? 'FAIL' : SHORT[run.verdict.verdict] ?? 'UNK');
 const worstCell = (runs) => runs.map(cellOf).reduce((w, c) => (CELL_RANK.indexOf(c) > CELL_RANK.indexOf(w) ? c : w));
+
+// Jev's decision in one word. '~' marks an ADVISORY result (placeholder weights): shown, but it decides nothing.
+// Only a literal `advisory: false` drops the mark, the same rule combineOutcome applies.
+const JEV_SHORT = { ALLOW: 'ALLOW', MANUAL_REVIEW: 'REVIEW', BLOCK: 'BLOCK' };
+const jevCell = (p) => {
+  if (arr(p.stageErrors).some((e) => e?.stage === 'jev')) return 'ERROR';
+  if (!p.jev || typeof p.jev !== 'object') return '-';
+  return `${JEV_SHORT[p.jev.decision] ?? '?'}${p.jev.advisory === false ? '' : '~'}`;
+};
+const hasJev = (p) => Boolean(p.jev) || arr(p.stageErrors).some((e) => e?.stage === 'jev');
+// The notes that explain a decision (a floor override, a disagreement with the rules); the boilerplate
+// ("advisory", "placeholder", "missing stage") is left to -v so it does not repeat on every package.
+const JEV_DECISION_NOTE = /^(override|placeholder weights: Jev says)/;
 
 /** The per-package table cells. */
 export function packageRow(p) {
@@ -48,16 +62,18 @@ export function packageRow(p) {
   const metadata = sevShort(worstSeverity(metaFindings(p)));
   const claims = `${P(p.claims?.extractor ?? 'none')} ${sevShort(worstSeverity(p.comparison?.findings))}`;
   const kind = p.group === 'devDependencies' ? ' (dev)' : p.direct ? ' (dep)' : '';
-  return { name: `${P(p.name)}@${P(p.version)}${kind}`, install, exercise, metadata, claims };
+  return { name: `${P(p.name)}@${P(p.version)}${kind}`, install, exercise, metadata, claims, jev: jevCell(p) };
 }
 
-/** Does this package need a details section? Any finding from any stage, a run without evidence, or a stage error. */
+/** Does this package need a details section? Any finding from any stage, a run without evidence, a stage error, or
+ *  a Jev REVIEW/BLOCK (advisory or not: a person should see where the learned judge is uneasy). */
 export function hasFindings(p) {
   return Boolean(arr(p.rules?.install?.findings).length
     || arr(p.exercise?.runs).some((r) => !r.verdict || arr(r.verdict.findings).length || r.error)
     || arr(p.comparison?.findings).length
     || metaFindings(p).some((f) => f.severity !== 'LOW')
-    || arr(p.stageErrors).length);
+    || arr(p.stageErrors).length
+    || (p.jev && typeof p.jev === 'object' && p.jev.decision !== 'ALLOW'));
 }
 
 const fmtFinding = (f) => `[${P(f?.severity)}] ${P(f?.rule)}: ${P(clip(f?.summary, 220))}`;
@@ -91,6 +107,21 @@ export function llmLine(decision, { model, asked } = {}) {
 }
 
 const MARKER = /TASTER_EXERCISE_SUMMARY/;
+
+/** Jev's full reasoning for -v, from renderJev (feature names are ours). A malformed result must not break the report. */
+function jevDetail(r, log) {
+  const shown = r.packages.filter((p) => p.jev && typeof p.jev === 'object');
+  if (!shown.length) return;
+  log('');
+  log('Jev detail (-v): the learned judge, every package. ADVISORY results are shown but do not decide the outcome.');
+  for (const p of shown) {
+    log('');
+    log(`  ${P(p.name)}@${P(p.version)}`);
+    let text;
+    try { text = renderJev(p.jev); } catch { text = 'JEV: (the result could not be read)'; }
+    for (const l of String(text).split('\n')) log(`    ${P(clip(l, 240))}`);
+  }
+}
 
 function exerciseDetail(r, log) {
   const shown = r.packages.filter((p) => arr(p.exercise?.runs).length || p.exercise?.modelReply);
@@ -167,7 +198,9 @@ export function renderReport(r, o = {}) {
   if (pkgs.length) {
     const rows = pkgs.map(packageRow);
     const head = { name: 'PACKAGE', install: 'INSTALL', exercise: 'EXERCISE', metadata: 'META', claims: 'CLAIMS/CMP' };
-    const cols = ['name', 'install', 'exercise', 'metadata', 'claims'];
+    const showJev = pkgs.some(hasJev);
+    if (showJev) head.jev = 'JEV';
+    const cols = ['name', 'install', 'exercise', 'metadata', 'claims', ...(showJev ? ['jev'] : [])];
     const width = Object.fromEntries(cols.map((c) => [c, Math.min(c === 'name' ? 44 : 16, Math.max(head[c].length, ...rows.map((x) => x[c].length)))]));
     const line = (x) => cols.map((c) => clip(x[c], width[c]).padEnd(width[c])).join('  ').trimEnd();
     log('');
@@ -175,6 +208,7 @@ export function renderReport(r, o = {}) {
     for (const x of rows) log(line(x));
     log('  INSTALL: rules on its own install scripts (- none ran). EXERCISE: load run (require) / template API program / model-written API program (- did not run).');
     log('  META: worst metadata finding. CLAIMS/CMP: extractor and worst claims-vs-behavior finding.');
+    if (showJev) log('  JEV: the learned judge (ALLOW / REVIEW / BLOCK). ~ = advisory: shown, but it does not decide the result (its weights are a placeholder).');
   }
 
   for (const p of pkgs.filter(hasFindings)) {
@@ -201,10 +235,15 @@ export function renderReport(r, o = {}) {
       log('  metadata');
       for (const f of mf) log(`             ${fmtFinding(f)}`);
     }
+    if (p.jev && typeof p.jev === 'object' && p.jev.decision !== 'ALLOW') {
+      const j = p.jev;
+      log(`  jev        ${P(j.decision)} (${j.advisory === false ? 'trained: decides' : 'advisory: shown, does not decide'}); p(malicious) ${Number.isFinite(j.pMalicious) ? j.pMalicious.toFixed(3) : '?'}, rules baseline ${P(j.rules?.verdict ?? '?')}`);
+      for (const n of arr(j.notes).filter((x) => JEV_DECISION_NOTE.test(String(x)))) log(`             ${P(clip(n, 240))}`);
+    }
     for (const e of arr(p.stageErrors)) log(`  ${P(e?.stage).padEnd(10)} stage failed: ${P(clip(e?.error, 300))}`);
   }
 
-  if (o.verbose) exerciseDetail({ ...r, packages: pkgs }, log);
+  if (o.verbose) { exerciseDetail({ ...r, packages: pkgs }, log); jevDetail({ ...r, packages: pkgs }, log); }
 
   if (arr(r.reasons).length) {
     log('');
@@ -220,7 +259,7 @@ export function renderReport(r, o = {}) {
   for (const n of [...arr(inst.verdict?.notes), ...arr(inst.warnings), ...arr(r.notes)]) log(`note: ${P(clip(n, 300))}`);
 
   log('');
-  log(`time: install ${secs(t.install)}, metadata ${secs(t.metadata)}, claims ${secs(t.claims)}, exercise ${secs(t.exercise)} (claims and exercise overlap), compare ${secs(t.compare)}; total ${secs(t.total)}`);
+  log(`time: install ${secs(t.install)}, metadata ${secs(t.metadata)}, claims ${secs(t.claims)}, exercise ${secs(t.exercise)} (claims and exercise overlap), compare ${secs(t.compare)}${t.jev === undefined ? '' : `, jev ${secs(t.jev)}`}; total ${secs(t.total)}`);
   const l = r.llm ?? {};
   log(`LLM: ${arr(l.calls).length} call(s), $${(Number(l.usd) || 0).toFixed(4)} (ledger delta $${(Number(l.ledgerUsd) || 0).toFixed(4)})`);
   log(`report: ${P(join(String(r.workDir ?? ''), 'report.json'))}`);

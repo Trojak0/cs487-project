@@ -139,6 +139,8 @@ taster check && npm ci       # install only if the check passes
 | `-v` | show each run live, then every run's detail and the model's test program |
 | `--json` | machine-readable result only |
 
+**Jev (the learned judge) is advisory for now.** The table's `JEV` column shows what it would decide (`ALLOW~`, `REVIEW~`, `BLOCK~`; `~` means it does not decide), and `--json` carries the full result, but the result comes from the rules until Jev's weights are trained on real labeled runs (`docs/design-jev.md`). `npm run demo:jev` runs one fixture through both the rules and Jev.
+
 The model is **on by default when an API key is available**, and the first line of the output says so. Package files are sent to the API; use `--no-llm` to keep everything on your machine. An unknown option is an error.
 
 Try it on the demo project in [`examples/mandelbrot`](examples/mandelbrot/README.md):

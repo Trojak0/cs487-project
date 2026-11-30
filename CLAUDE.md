@@ -25,6 +25,7 @@ Stage numbers match the proposal. Status of each is in `docs/STATUS.md`. The con
 | `Verdict` | `src/verdict/types.js` | `judge()` in `src/verdict/verdict.js` |
 | `Claims` | `src/claims/types.js` | `extractClaims()` in `src/claims/claims.js` (stage 3; consumed by stage 7) |
 | `Comparison` | `src/compare/types.js` | `compareClaims()` in `src/compare/compare.js` (stage 7; claims against the install and exercise Evidence) |
+| `JevResult` | `src/jev/types.js` | `jevJudge()` in `src/jev/jev.js` (stage 8b; wraps the rules `Verdict`, `advisory: true` until trained on real data) |
 
 The pipeline between them is `checkProject()` (`src/pipeline/pipeline.js`), which produces the `report.json` the CLI prints; `combineOutcome()` (`src/pipeline/outcome.js`) is the one place stage results become PASS/REVIEW/FAILED/BLOCKED. Each exercise run is a `RunRecord` (`src/exercise/types.js`).
 
@@ -99,6 +100,7 @@ npm run demo:install      # harmless package: expect verdict SAFE
 npm run demo:hostile      # simulated malicious package: expect MALICIOUS
 npm run demo:dep-hostile  # clean package, hostile dependency: expect MALICIOUS
 npm run demo:exercise      # require-time attack: install SAFE, exercise run MALICIOUS (also --fixture=api-time-pkg, benign-lib-pkg)
+npm run demo:jev          # one fixture through the rules AND Jev (VM): the placeholder Jev is advisory, and says so
 npm run live:check         # the whole pipeline through the real CLI on six cases, predictions checked (VM, no API key; --with-model adds one model run); writes docs/live-runs/check.md
 npm run live:compare       # stage 7 on real traces, claims from the static extractor or hand-written cover stories, predictions checked (VM, no API key); writes docs/live-runs/compare.md
 npm run live:exercise      # the whole stage 4 with the real model on six fixtures (needs the VM and an API key in .env); writes docs/live-runs/exercise.md
