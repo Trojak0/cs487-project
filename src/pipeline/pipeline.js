@@ -237,7 +237,9 @@ export async function checkProject(dir, opts = {}) {
         installEvidence: p.installEvidence, exerciseEvidence: worstExerciseRun(p.exercise.runs)?.result.evidence ?? undefined,
         metadata: p.metadata, claims: p.claims ?? undefined, comparison: p.comparison,
         rulesVerdict: decisiveRules({ install: p.rules.install, runs: p.exercise.runs }),
-      });
+        // Which package this judgment is for: Jev ignores it, the evaluation runner uses it to pick out the one
+        // package under test (its input has no name of its own).
+      }, { package: { name: p.name, version: p.version } });
     } catch (e) {
       // A Jev that crashed must not leave a clean PASS: it only ever adds reasons, so the crash is FAILED.
       p.jev = null;

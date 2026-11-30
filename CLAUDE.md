@@ -25,6 +25,7 @@ Stage numbers match the proposal. Status of each is in `docs/STATUS.md`. The con
 | `Verdict` | `src/verdict/types.js` | `judge()` in `src/verdict/verdict.js` |
 | `Claims` | `src/claims/types.js` | `extractClaims()` in `src/claims/claims.js` (stage 3; consumed by stage 7) |
 | `Comparison` | `src/compare/types.js` | `compareClaims()` in `src/compare/compare.js` (stage 7; claims against the install and exercise Evidence) |
+| `EvalRow` | `src/eval/types.js` | `buildRow()` in `src/eval/result.js` (one evaluation row per sample; `results.json`) |
 | `JevResult` | `src/jev/types.js` | `jevJudge()` in `src/jev/jev.js` (stage 8b; wraps the rules `Verdict`, `advisory: true` until trained on real data) |
 
 The pipeline between them is `checkProject()` (`src/pipeline/pipeline.js`), which produces the `report.json` the CLI prints; `combineOutcome()` (`src/pipeline/outcome.js`) is the one place stage results become PASS/REVIEW/FAILED/BLOCKED. Each exercise run is a `RunRecord` (`src/exercise/types.js`).
@@ -107,6 +108,7 @@ npm run live:exercise      # the whole stage 4 with the real model on six fixtur
 npm run bench:trace       # tracing overhead
 npm run eval:select       # redraw the malicious sample list (needs a dataset clone; see docs/STATUS.md)
 npm run eval:fetch        # turn the drawn samples into tarballs (extract + pack only, never installs)
+npm run eval:run          # the drawn samples through the whole pipeline, one at a time (VM only; resumable; see docs/design-eval-runner.md)
 ```
 
 The user-facing command is `taster check` (`src/cli/taster.js`; `npm link` once to put it on PATH): run it in a project before `npm i`. It installs the whole tree offline in the sandbox, then runs every later stage on it (metadata, claims, exercising each direct dependency, comparing claims with behavior; flags `--json --no-llm --fast --deep --env-variants -v`, see `README.md`), and exits 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED. A check that could not run is FAILED, never PASS. Design and reasoning: `docs/design-taster-check.md`. Screenshots of a run on a fresh Ubuntu 24.04: `demo-files/`.
