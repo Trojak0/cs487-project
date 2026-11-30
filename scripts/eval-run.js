@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseEvalArgs, runEval } from '../src/eval/runner.js';
+import { renderSummary, summarizeRows } from '../src/eval/summary.js';
 
 let args;
 try { args = parseEvalArgs(process.argv.slice(2)); } catch (e) { console.error(`eval:run: ${e.message}`); process.exit(2); }
@@ -27,7 +28,9 @@ process.on('SIGINT', () => {
 try {
   const r = await runEval({ draw, fetched, outDir, llm: args.llm, limit: args.limit, retryFailed: args.retryFailed, keep: args.keep, log: (l) => console.log(l), shouldStop: () => stop });
   console.log(`\nran ${r.ran}, already done ${r.skipped}, total ${r.total}${r.stopped ? ' (stopped early; run again to resume)' : ''}`);
-  console.log(`results: ${join(outDir, 'results.json')}`);
+  console.log(`results: ${join(outDir, 'results.json')}\n`);
+  // Over every row in the file, not just this session's, so a resumed run ends with the whole picture.
+  for (const l of renderSummary(summarizeRows(r.rows))) console.log(l);
 } catch (e) {
   console.error(`eval:run: ${e.message}`);
   process.exit(1);

@@ -72,10 +72,15 @@ Why this chunk: it is independent of everything in flight, it consumes only `Ins
 - **`src/eval/select.js`** draws a reproducible sample from the dataset's file *listing* (no sample contents read): seed `taster-eval-2026-11`, pinned to dataset commit `72c723be547033c558244520524b117c8d71663b`, 24 `malicious_intent` + 6 `compromised_lib`, one per package name. Output: `datasets/malicious-draw.json` (names, versions, git blob ids).
 - **`src/eval/fetch.js`** turns each draw row into a tarball: reads the encrypted ZIP from a pinned metadata-only clone, refuses unsafe paths, symlinks and oversize archives, extracts into a hash-named scratch directory, packs with `packDirectory()`. Every failure is recorded and the run continues. Records the ZIP and tarball sha256, whether the package declares an install-time script, and whether the inferred name matches `package.json`.
 
+**Runner (built; VM run pending):** `src/eval/{types,result,run,runner,summary}.js`, `npm run eval:run`. Design and limits: `docs/design-eval-runner.md`. Each sample goes through the whole pipeline as a one-dependency project; each row is `detected`/`flagged`/`missed`/`could-not-run` (fixed in advance; could-not-run is never a miss). First arm is `--no-llm`.
+```
+npm run eval:run -- --fetched=$HOME/taster-eval --limit=3     # try three first
+npm run eval:run -- --fetched=$HOME/taster-eval               # all; Ctrl-C once to stop cleanly, rerun to resume
+```
+
 **Not built yet (next, in this order):**
-1. **Runner:** for each tarball, `installPackage()` then `normalizeTrace()` then `judge()`; save a small result record (verdict, rule names), count errors and timeouts as their own outcome. This is the first piece that executes real malware (inside the sandbox only), so design and walk through it first.
-2. **Benign half:** about 30 popular npm packages via `npm pack` on the host (scripts do not run).
-3. **Report:** detection and false-positive rates and a confusion matrix, split by subtype **and by whether the package declares an install script** (see weaknesses), listing misses and false positives by name. The misses are the data for Jev's judge.
+1. **Benign half:** a seeded, stratified draw of 30 from `src/metadata/popular.js` (15 declaring an install script, 15 not), pinned versions and integrity, fetched with `npm pack` (scripts do not run).
+2. **Report:** detection and false-positive rates and a confusion matrix, split by subtype **and by whether the package declares an install script** (see weaknesses), listing misses and false positives by name. The misses are the data for Jev's judge.
 
 **VM setup for the fetcher:** `unzip` is required (`sudo apt install unzip`). Make the pinned clone once:
 ```
@@ -88,7 +93,7 @@ Then `npm run eval:fetch -- --dataset=$HOME/ddpin --out=$HOME/taster-eval`. The 
 It will also settle two open calibration questions (below).
 
 ### Later
-The evaluation runner, benign half and report (Chunk B, above), stage 4 (agent writes a test program, run it traced as `source: 'exercise'`), stage 7 (compare `Claims` to `Evidence`), the learned judge, the egress proxy for registry installs, then the Week 6 attacks, then CLI/TUI and the demo.
+The benign half and report (Chunk B, above), stage 4 (agent writes a test program, run it traced as `source: 'exercise'`), stage 7 (compare `Claims` to `Evidence`), the learned judge, the egress proxy for registry installs, then the Week 6 attacks, then CLI/TUI and the demo.
 
 ## Known weaknesses (the attack-week list)
 
@@ -164,4 +169,5 @@ npm run demo:hostile      # VERDICT: MALICIOUS (CRED_ACCESS, PERSISTENCE_WRITE, 
 npm run demo:dep-hostile  # the same findings, attributed to lifecycle:taster-evil-dep:postinstall
 # evaluation data (needs unzip and the pinned dataset clone described under Chunk B):
 npm run eval:fetch -- --dataset=$HOME/ddpin --out=$HOME/taster-eval   # expect 30 of 30 ok, 0 failed
+npm run eval:run -- --fetched=$HOME/taster-eval --limit=3             # VM only: runs real samples in the sandbox
 ```
