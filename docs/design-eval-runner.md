@@ -22,6 +22,35 @@ on the VM only, and only through the pipeline's sandboxed install.
 - **Each row keeps the inputs Jev saw** (feature values by name, which were missing, the rules verdict), so Jev 8b can
   train on real rows without re-running anything.
 
+## Which version made the rows
+
+`results.json` records the tool's git commit and whether the working tree had uncommitted or untracked files
+(`tool: {commit, dirty}`). A result is only worth citing if it says which code produced it, and a file must never hold
+rows from two versions: the pilot showed why, since a fix landed halfway through. So:
+- resuming refuses when the commit differs (use another `--out`);
+- a run on a dirty tree is allowed (it logs a warning) but can never be resumed, and no run can resume it;
+- if git cannot say (missing, or any step failing), the run does not start. A failed status check is never "clean".
+The file format is version 2; version 1 files (the pilot) are refused with a version message.
+
+## Counting rule (decided 2026-11-30, from the pilot)
+
+The four categories stay exactly as fixed. On top of them, for malicious samples: a flag or detection counts for
+the sample only if the package it blames is the sample (or the blame list includes it). A flag that blames only a
+dependency is reported separately as "flagged via a dependency", by name. The could-not-run rows are broken down:
+judged SUSPICIOUS or MALICIOUS before the install broke (own package, or a dependency only), or nothing at all.
+On the benign half any flag is a false positive, whoever is blamed. Every ambiguity goes against us: recall is an
+underestimate, the false-positive rate an overestimate. `byStage` and `reasons[].package` in each row already
+hold what the report needs.
+
+## The pilot (30 malicious samples, `--no-llm`, the tool before the injection fix)
+
+5 detected, 7 flagged, 5 missed, 13 could-not-run. Under the counting rule: 5 detected and 5 flagged on the sample
+itself, 2 flagged through dependencies only (`@mastra/google-drive`, `@mastra/docker`); of the 13 could-not-run,
+4 were judged SUSPICIOUS on the sample's own scripts before the install broke, 5 only through a dependency (four
+`sqlite3`, one `ltidisafe`), 4 had nothing (three unresolvable dependencies, `pydantic`). All five misses ran the
+load and template exercise and both came back SAFE (the model run was off); 4 of 5 declare no install script. These
+are counts from a pilot, not rates. The final runs go on the final code, in a fresh `--out`.
+
 ## Known limits
 
 - **Scratch can leak if the pipeline throws before it reports.** The pipeline's work directory path is unknown then, so

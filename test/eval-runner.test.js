@@ -1,13 +1,15 @@
 // The evaluation loop: samples one at a time, a results file written after every sample, resume, refusing to
 // mix runs, refusing to start without a usable sandbox. runSample is faked here; the real run is the VM's.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { printable } from '../src/cli/render.js';
 import { buildRow } from '../src/eval/result.js';
-import { defaultSandboxCheck, parseEvalArgs, runEval } from '../src/eval/runner.js';
+import { defaultSandboxCheck, defaultToolVersion, parseEvalArgs, runEval } from '../src/eval/runner.js';
 import { FEATURE_VERSION } from '../src/jev/features.js';
 
 const base = mkdtempSync(join(tmpdir(), 'taster-evalrunner-test-'));
@@ -20,6 +22,8 @@ const mkDraw = (k = 4, o = {}) => ({ seed: 'seed-1', datasetCommit: 'abc123', sa
 const mkFetched = (draw, o = {}) => ({ draw: { seed: draw.seed, datasetCommit: draw.datasetCommit }, results: draw.samples.map((s) => ({ id: s.id, status: 'ok', tarball: `/t/${s.name}.tgz`, lifecycle: { postinstall: true } })), ...o });
 const rowFor = (s, outcome = 'PASS') => buildRow({ draw: s, fetched: { status: 'ok', lifecycle: { postinstall: true } }, report: { outcome, reasons: outcome === 'BLOCKED' ? [{ outcome, stage: 'install', package: 'sample@1.0.0', why: 'x' }] : [], workDir: undefined, packages: [] }, elapsedMs: 100 });
 const ok = async () => ({ ok: true });
+const C1 = 'a'.repeat(40), C2 = 'b'.repeat(40);
+const ver = (commit = C1, dirty = false) => () => ({ commit, dirty });
 
 /** A fake runSample: records every call, can look at the world while it "runs", answers from `outcomes`. */
 function fakeRun({ outcomes = {}, during, throws = {} } = {}) {
@@ -43,7 +47,7 @@ const go = (over = {}) => {
   const draw = over.draw ?? mkDraw();
   const lines = [];
   const rs = over.runSample ?? fakeRun();
-  return runEval({ draw, fetched: over.fetched ?? mkFetched(draw), outDir: over.outDir ?? fresh(), llm: false, log: (l) => lines.push(l), ...over, deps: { runSample: rs, sandboxCheck: ok, ...over.deps } })
+  return runEval({ draw, fetched: over.fetched ?? mkFetched(draw), outDir: over.outDir ?? fresh(), llm: false, log: (l) => lines.push(l), ...over, deps: { runSample: rs, sandboxCheck: ok, toolVersion: ver(), ...over.deps } })
     .then((r) => Object.assign(r, { lines, rs }));
 };
 const results = (dir) => JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8'));
@@ -62,7 +66,7 @@ test('each call gets its own draw row and fetch record, the model flag, --keep, 
   const out = fresh();
   const rs = fakeRun();
   const log = () => {};
-  await runEval({ draw, fetched, outDir: out, llm: true, keep: true, log, deps: { runSample: rs, sandboxCheck: ok } });
+  await runEval({ draw, fetched, outDir: out, llm: true, keep: true, log, deps: { runSample: rs, sandboxCheck: ok, toolVersion: ver() } });
   const [a, b] = rs.calls;
   assert.equal(a.draw, draw.samples[0]);
   assert.equal(a.fetched, fetched.results[0]);
@@ -89,8 +93,9 @@ test('results.json is written after EVERY sample, in a fixed shape, with no temp
   await go({ outDir: out, runSample: rs });
   assert.deepEqual(seen, [1, 2, 3], 'before sample k the file already holds the k-1 finished ones');
   const f = results(out);
-  assert.deepEqual(Object.keys(f).sort(), ['arm', 'draw', 'featureVersion', 'rows', 'startedAt', 'version']);
-  assert.deepEqual([f.version, f.arm, f.featureVersion], [1, 'no-llm', FEATURE_VERSION]);
+  assert.deepEqual(Object.keys(f).sort(), ['arm', 'draw', 'featureVersion', 'rows', 'startedAt', 'tool', 'version']);
+  assert.deepEqual([f.version, f.arm, f.featureVersion], [2, 'no-llm', FEATURE_VERSION]);
+  assert.deepEqual(f.tool, { commit: C1, dirty: false });
   assert.deepEqual(f.draw, { seed: 'seed-1', datasetCommit: 'abc123' });
   assert.equal(f.rows.length, 4);
   assert.match(f.startedAt, /^\d{4}-\d\d-\d\dT/);
@@ -166,7 +171,7 @@ test('it will not mix runs: another arm, another draw, a corrupt file or stray r
   writeFileSync(join(out, 'results.json'), '{not json');
   await assert.rejects(() => go({ outDir: out }), /results\.json/);
   assert.equal(readFileSync(join(out, 'results.json'), 'utf8'), '{not json', 'a file we cannot read is never overwritten');
-  writeFileSync(join(out, 'results.json'), JSON.stringify({ version: 2, arm: 'no-llm', draw: { seed: 'seed-1', datasetCommit: 'abc123' }, rows: [] }));
+  writeFileSync(join(out, 'results.json'), JSON.stringify({ version: 99, arm: 'no-llm', draw: { seed: 'seed-1', datasetCommit: 'abc123' }, rows: [] }));
   await assert.rejects(() => go({ outDir: out }), /version/);
 });
 
@@ -302,4 +307,104 @@ test('the clock is injectable: start time and the time of a sample that threw co
   const f = results(out);
   assert.equal(f.startedAt, '2026-11-29T12:00:01.000Z');
   assert.equal(f.rows[0].elapsedMs, 1000, 'one tick between starting and failing');
+});
+
+// ---- which version of the tool made these rows -------------------------------------------------------------------
+test('a run records the tool version it ran with, and says so when the tree has uncommitted changes', async () => {
+  const out = fresh();
+  const dirty = await go({ outDir: out, deps: { toolVersion: ver(C2, true) } });
+  assert.deepEqual(results(out).tool, { commit: C2, dirty: true });
+  assert.ok(dirty.lines.some((l) => /uncommitted changes/.test(l) && /cannot be resumed/.test(l)), dirty.lines.join('|'));
+  const clean = await go({ draw: mkDraw(1) });
+  assert.ok(!clean.lines.some((l) => /uncommitted/.test(l)), 'a clean tree gets no warning');
+});
+
+test('resume across a different version of the tool is refused, and the file is left untouched', async () => {
+  const out = fresh();
+  await go({ outDir: out, limit: 2 });
+  const before = readFileSync(join(out, 'results.json'), 'utf8');
+  const rs = fakeRun();
+  await assert.rejects(() => go({ outDir: out, runSample: rs, deps: { toolVersion: ver(C2) } }), /different version of the tool/);
+  assert.equal(rs.calls.length, 0);
+  assert.equal(readFileSync(join(out, 'results.json'), 'utf8'), before);
+  const ok2 = await go({ outDir: out });
+  assert.equal(ok2.rs.calls.length, 2, 'the same commit, clean on both sides, resumes');
+});
+
+test('a run on uncommitted changes cannot be resumed, and cannot resume one (the rows are not citable)', async () => {
+  const dirtyOut = fresh();
+  await go({ outDir: dirtyOut, limit: 1, deps: { toolVersion: ver(C1, true) } });
+  await assert.rejects(() => go({ outDir: dirtyOut, deps: { toolVersion: ver(C1, true) } }), /uncommitted/);
+  await assert.rejects(() => go({ outDir: dirtyOut, deps: { toolVersion: ver(C1, false) } }), /uncommitted/);
+  const cleanOut = fresh();
+  await go({ outDir: cleanOut, limit: 1 });
+  await assert.rejects(() => go({ outDir: cleanOut, deps: { toolVersion: ver(C1, true) } }), /uncommitted/);
+});
+
+test('a results file that does not say which tool made it is refused', async () => {
+  const out = fresh();
+  await go({ outDir: out, limit: 1 });
+  const f = results(out);
+  for (const bad of [undefined, null, {}, { commit: C1 }, { commit: 'not-a-hash', dirty: false }, { commit: C1, dirty: 'no' }, { commit: 'a'.repeat(41), dirty: false }, { commit: 'a'.repeat(39), dirty: false }]) {
+    writeFileSync(join(out, 'results.json'), JSON.stringify({ ...f, tool: bad }));
+    const rs = fakeRun();
+    await assert.rejects(() => go({ outDir: out, runSample: rs }), /tool version/, JSON.stringify(bad));
+    assert.equal(rs.calls.length, 0);
+  }
+});
+
+test('if the version of the tool cannot be told, nothing runs and nothing is written', async () => {
+  for (const toolVersion of [() => null, () => ({ commit: null, dirty: null }), () => ({ commit: 'zzz', dirty: false }), () => ({ commit: 'a'.repeat(39), dirty: false }), () => ({ commit: 'a'.repeat(41), dirty: false }), () => ({ commit: 'A'.repeat(40), dirty: false }), () => ({ commit: C1, dirty: 'no' }), () => { throw new Error('no git'); }, async () => undefined]) {
+    const out = fresh();
+    const rs = fakeRun();
+    await assert.rejects(() => go({ outDir: out, runSample: rs, deps: { toolVersion } }), /version of the tool/);
+    assert.equal(rs.calls.length, 0);
+    assert.equal(existsSync(join(out, 'results.json')), false);
+  }
+});
+
+test('an unusable sandbox, with the tool version also unknown, still writes nothing', async () => {
+  const out = fresh();
+  await assert.rejects(() => go({ outDir: out, deps: { sandboxCheck: async () => ({ ok: false, reason: 'x' }), toolVersion: () => null } }), /sandbox|version/);
+  assert.equal(existsSync(join(out, 'results.json')), false);
+});
+
+// ---- the real version lookup, with git injected -----------------------------------------------------------------
+test('defaultToolVersion: the commit, and dirty when `git status --porcelain` prints anything', () => {
+  const git = (table) => (args) => table[args.join(' ')] ?? { status: 1, stdout: '' };
+  assert.deepEqual(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 0, stdout: `${C1}\n` }, 'status --porcelain': { status: 0, stdout: '' } }) }), { commit: C1, dirty: false });
+  assert.deepEqual(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 0, stdout: C1 }, 'status --porcelain': { status: 0, stdout: ' M src/x.js\n' } }) }), { commit: C1, dirty: true });
+  assert.deepEqual(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 0, stdout: C1 }, 'status --porcelain': { status: 0, stdout: '?? scratch.txt\n' } }) }), { commit: C1, dirty: true }, 'an untracked file also counts: it can change what runs');
+  assert.deepEqual(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 0, stdout: C1 }, 'status --porcelain': { status: 0, stdout: 'x' } }) }), { commit: C1, dirty: true }, 'anything printed at all means dirty');
+});
+
+test('defaultToolVersion: git failing or answering nonsense is "unknown", never a guess', () => {
+  const git = (table) => (args) => table[args.join(' ')] ?? { status: 1, stdout: '' };
+  assert.equal(defaultToolVersion({ git: git({}) }), null);
+  assert.equal(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 0, stdout: 'not a hash' }, 'status --porcelain': { status: 0, stdout: '' } }) }), null);
+  assert.equal(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 0, stdout: C1 } }) }), null, 'a failed status check means we do not know it is clean');
+  assert.equal(defaultToolVersion({ git: () => { throw new Error('no git binary'); } }), null);
+  assert.equal(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 128, stdout: C1 }, 'status --porcelain': { status: 0, stdout: '' } }) }), null, 'a failing git is unknown even if it printed something hash-shaped');
+  assert.equal(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 0, stdout: 'a'.repeat(41) }, 'status --porcelain': { status: 0, stdout: '' } }) }), null);
+  assert.equal(defaultToolVersion({ git: git({ 'rev-parse HEAD': { status: 0, stdout: 'a'.repeat(39) }, 'status --porcelain': { status: 0, stdout: '' } }) }), null);
+});
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+test('defaultToolVersion with the real git: this repository\'s HEAD, wherever the process happens to be standing', { skip: !existsSync(join(REPO_ROOT, '.git')) && 'not a git checkout' }, () => {
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+  const here = process.cwd();
+  try {
+    process.chdir(tmpdir()); // a different directory, which is not a git repository
+    const v = defaultToolVersion();
+    assert.equal(v?.commit, head);
+    assert.equal(typeof v.dirty, 'boolean');
+  } finally { process.chdir(here); }
+});
+
+test('defaultToolVersion with the real git: a git that cannot run is "unknown"', () => {
+  const saved = process.env.PATH;
+  try {
+    process.env.PATH = '/nonexistent';
+    assert.equal(defaultToolVersion(), null);
+  } finally { process.env.PATH = saved; }
 });
