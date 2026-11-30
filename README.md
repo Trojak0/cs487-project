@@ -128,14 +128,25 @@ taster check && npm ci       # install only if the check passes
 | 2 | `REVIEW` | suspicious behavior; read the findings |
 | 3 | `FAILED` | the check could not finish, so this is **not** a pass |
 
+**Beyond the install.** After the install, `taster check` reads each package's metadata and claims, then loads and calls each **direct** dependency inside the sandbox (a deterministic program, and a model-written one when an API key is available) and compares what it did with what it says it does.
+
+| Option | Effect |
+|---|---|
+| `--no-llm` | no model: nothing is sent to an API; static claims and template test programs only |
+| `--fast` | install-time check only; skip the exercise |
+| `--deep` | model-written claims for every installed package, not only direct and scripted ones |
+| `--env-variants` | also load each direct dependency with `NODE_ENV=production` |
+| `-v` | show each run live, then every run's detail and the model's test program |
+| `--json` | machine-readable result only |
+
+The model is **on by default when an API key is available**, and the first line of the output says so. Package files are sent to the API; use `--no-llm` to keep everything on your machine. An unknown option is an error.
+
 Try it on the demo project in [`examples/mandelbrot`](examples/mandelbrot/README.md):
 ```bash
 npm run demo:check           # the Mandelbrot project: PASS (esbuild's postinstall is traced and judged SAFE)
 npm run demo:check-hostile   # the same project plus a clean-looking package with a hostile dependency: BLOCKED
 ```
-Add `--json` for a machine-readable result.
-
-**Limits today:** only install-time behavior is checked (code that attacks when it is `require()`d needs stage 4); git and workspace (`link`) dependencies are refused with a clear message; downloads use the public registry and ignore your `~/.npmrc`.
+**Limits today:** only direct dependencies are exercised, with made-up arguments, and only `NODE_ENV=production` is tried as a variant; time- or host-gated behavior can stay hidden (`docs/STATUS.md` lists them). Git and workspace (`link`) dependencies are refused with a clear message; downloads use the public registry and ignore your `~/.npmrc`.
 
 ## Notes
 - WSL: clone into the Linux filesystem (`~/`), not `/mnt/c/`.

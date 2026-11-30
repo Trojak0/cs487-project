@@ -170,7 +170,7 @@ function projectWith(fixtureName) {
   return dir;
 }
 const runCheck = (dir) => {
-  const r = spawnSync(process.execPath, [CLI, 'check', dir, '--json'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CLI, 'check', dir, '--json', '--no-llm'], { encoding: 'utf8' });
   return { status: r.status, out: JSON.parse(r.stdout) };
 };
 

@@ -3,30 +3,24 @@
 //
 //   taster check [dir]        run before `npm i`; exit 0 means it is safe to install
 //   taster check --json       machine-readable result (for CI)
+//   taster check --help       every option
 //
-// What `check` does, in order:
-//   1. Pin the dependency tree (the project's package-lock.json, or one resolved now). Host, no scripts.
-//   2. Download every tarball into a scratch cache, verified against the lockfile hashes. Host, no scripts.
-//   3. `npm ci --offline` inside the MXC sandbox with install scripts ON, each script traced with strace.
-//   4. Normalize the trace into Evidence and judge it with the rules (src/verdict/verdict.js).
+// What `check` does (the pipeline is src/pipeline/pipeline.js; this file only parses arguments, prints and exits):
+//   1. Pin the dependency tree, download every tarball (host, no scripts), `npm ci --offline` inside the MXC
+//      sandbox with install scripts ON, each script traced with strace; judge the trace with the rules.
+//   2. Per package: metadata, claims, then the direct dependencies are exercised in the sandbox and the
+//      behavior is compared with the claims.
 // Exit codes: 0 PASS, 1 BLOCKED (malicious), 2 REVIEW (suspicious), 3 FAILED (we could not check it).
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installPackage } from '../install/install.js';
-import { normalizeTrace } from '../trace/normalize.js';
-import { installOutcome, judge } from '../verdict/verdict.js';
+import { asciiJson } from '../metadata/cli.js';
+import { parseArgs } from './args.js';
+import { llmLine, printable, renderReport, runLine } from './render.js';
+
+export { printable };
 
 export const EXIT = { PASS: 0, BLOCKED: 1, REVIEW: 2, FAILED: 3 };
-
-// Package names, script output and paths in findings all come from the packages being checked.
-// Print only printable ASCII so a hostile name cannot inject terminal escape sequences.
-export const printable = (s) => String(s).replace(/[^\x20-\x7e]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
-
-const tty = process.stdout.isTTY && !process.env.NO_COLOR;
-const paint = (code) => (s) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
-const red = paint('1;31'), green = paint('1;32'), yellow = paint('1;33'), dim = paint('2'), bold = paint('1');
-const VERDICT_COLOR = { MALICIOUS: red, SUSPICIOUS: yellow, SAFE: green };
 
 /**
  * Decide the overall outcome. Kept separate and pure so the "never PASS a broken check" rule is testable.
@@ -55,97 +49,99 @@ export function findingsByScript(scriptsRun, findings) {
   return rows;
 }
 
-async function check(dir, { json }) {
-  const projectDir = resolve(dir);
-  const log = (s = '') => { if (!json) console.log(s); };
-  log(bold(`TASTER check: ${printable(projectDir)}`));
-  log(dim('Installing the whole dependency tree inside the sandbox (offline, install scripts traced)...'));
+const USAGE = `usage: taster check [project-dir] [options]
 
-  let result;
+  Installs the project's whole dependency tree inside a sandbox with no network, records what every install
+  script does, then exercises each direct dependency (loads it, calls its API) and judges what it did.
+  Run it before npm install.
+
+  options:
+    --json          machine-readable result only (CI); always holds every detail
+    --no-llm        no model: static claims and template test programs only; nothing is sent to an API
+    --fast          install-time check only; skip the exercise stage
+    --deep          model-written claims for every installed package, not only direct and scripted ones
+    --env-variants  also load each direct dependency with NODE_ENV=production
+    -v, --verbose   show each run live, and afterwards every run's detail and the model's test program
+
+  The model is ON by default when an API key is available (package files are sent to the API). TASTER_NO_LLM=1
+  also turns it off.
+
+  exit codes: 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED`;
+
+// Colour only the verdict line, and only on a terminal: the rest of the report is plain text, so pasting it
+// into a ticket or a test never carries escape codes.
+const PAINT = { PASS: '1;32', BLOCKED: '1;31', REVIEW: '1;33', FAILED: '1;31' };
+const paintResult = (line) => {
+  const m = /^RESULT: (PASS|BLOCKED|REVIEW|FAILED)/.exec(line);
+  return m ? `\x1b[${PAINT[m[1]]}m${line}\x1b[0m` : line;
+};
+
+/**
+ * The CLI, with its edges injectable so tests run it without a sandbox, a network or a model.
+ * @param {string[]} argv  process.argv.slice(2)
+ * @param {{ log?: (s?: string) => void, checkProject?: Function, decide?: Function, model?: string, color?: boolean }} [io]
+ *   checkProject: the pipeline (default: src/pipeline/pipeline.js, imported only when a check actually runs, because
+ *   it needs the MXC SDK); decide: should the model be used, {use, why}; model: its name; color: ANSI on the verdict line.
+ * @returns {Promise<number>} the exit code
+ */
+export async function main(argv, io = {}) {
+  const color = io.color ?? Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+  const log = (s = '') => (io.log ?? console.log)(s);
+  const args = parseArgs(argv);
+  if (args.errors.length) {
+    for (const l of USAGE.split('\n')) log(l);
+    log('');
+    for (const e of args.errors) log(`error: ${printable(e)}`);
+    return EXIT.FAILED;
+  }
+  if (args.help) { for (const l of USAGE.split('\n')) log(l); return EXIT.PASS; }
+
+  const { json, noLlm, fast, deep, envVariants, verbose } = args.flags;
+  const projectDir = resolve(args.dir);
+  const say = (s) => { if (!json) log(s); };
+
+  let model = io.model, decide = io.decide, checkProject = io.checkProject;
+  if (!json && !noLlm) {
+    // Imported lazily with the pipeline's own policy, so what the banner says is what the pipeline will do.
+    decide ??= (await import('../exercise/llm-generator.js')).llmWanted;
+    model ??= (await import('../llm/claude.js')).DEFAULT_MODEL;
+  }
+  say(`TASTER check: ${printable(projectDir)}`);
+  say(llmLine(noLlm ? { use: false, why: 'LLM disabled by option' } : decide({ llm: true }), { model, asked: noLlm }));
+  for (const w of args.warnings) say(`warning: ${printable(w)}`);
+
+  const emit = (line) => log(color ? paintResult(line) : line);
+  let report;
   try {
-    result = await installPackage({ source: { kind: 'project', dir: projectDir } });
+    checkProject ??= (await import('../pipeline/pipeline.js')).checkProject;
+    report = await checkProject(projectDir, {
+      llm: !noLlm, fast, deep, envVariants,
+      progress: json ? undefined : (l) => log(l),
+      onRun: verbose && !json ? (p, r) => log(runLine(p, r)) : undefined,
+    });
   } catch (e) {
     // Preparation failed (no package.json, unsupported dependency source, download failed...).
     const message = e instanceof Error ? e.message : String(e);
-    if (json) console.log(JSON.stringify({ outcome: 'FAILED', error: message }, null, 2));
-    else console.log(`\n${red('RESULT: FAILED')}  could not prepare the install: ${printable(message)}`);
+    if (json) log(asciiJson({ outcome: 'FAILED', error: message }));
+    else { log(''); emit(`RESULT: FAILED  could not prepare the check: ${printable(message)}`); }
     return EXIT.FAILED;
   }
 
-  const workDir = dirname(result.installDir);
-  let evidence = null, verdict = null;
-  if (result.trace) {
-    evidence = normalizeTrace(readFileSync(result.trace, 'utf8'), {
-      lifecycle: result.lifecycle, traceScope: 'scripts', scriptsRun: result.scriptsRun, workDir,
-      installDir: result.installDir, nodePrefix: dirname(dirname(process.execPath)), source: 'install',
-    });
-    verdict = judge(evidence, installOutcome(result));
-    writeFileSync(join(workDir, 'evidence.json'), JSON.stringify(evidence, null, 2));
-    writeFileSync(join(workDir, 'verdict.json'), JSON.stringify(verdict, null, 2));
-  }
-  const result_ = outcome({ installError: result.error, traced: Boolean(result.trace), verdict });
-
+  const code = EXIT[report.outcome] ?? EXIT.FAILED;
   if (json) {
-    console.log(JSON.stringify({
-      outcome: result_, project: result.package, packages: result.installedPackages.length,
-      scriptsRun: result.scriptsRun, verdict, error: result.error ?? null, warnings: result.warnings, workDir,
-    }, null, 2));
-    return EXIT[result_];
+    // The install-only fields keep their old names and meaning (packages is a count, verdict is the whole
+    // project's rules verdict), so existing CI scripts keep working; every stage's output is added beside them.
+    log(asciiJson({
+      outcome: report.outcome, reasons: report.reasons, project: report.project, packages: report.install.packages,
+      scriptsRun: report.install.scriptsRun, verdict: report.install.verdict, error: report.install.error,
+      warnings: report.install.warnings, workDir: report.workDir,
+      packageReports: report.packages, timings: report.timings, llm: report.llm, notes: report.notes,
+      options: { llm: !noLlm, fast, deep, envVariants },
+    }));
+    return code;
   }
-
-  const versions = new Map();
-  for (const p of result.installedPackages) versions.set(p.name, [...(versions.get(p.name) ?? []), p.version]);
-  const label = (row) => {
-    if (!row.package) return `${row.origin} (could not tell which package)`;
-    const v = versions.get(row.package)?.join(', ') ?? (row.package === result.package.name ? `${result.package.version}, your project` : '?');
-    return `${row.package}@${v} ${row.event}`;
-  };
-
-  log(`\n${result.installedPackages.length} packages installed in ${(result.run.durationMs / 1000).toFixed(1)}s, lockfile sha256 ${result.package.sha256.slice(0, 12)}...`);
-  const rows = findingsByScript(result.scriptsRun, verdict?.findings ?? []);
-  if (rows.length === 0) log('No install scripts ran, so nothing executed at install time.');
-  else log(`${result.scriptsRun.length} install script(s) ran:`);
-  for (const row of rows) {
-    const worst = row.findings.some((f) => f.severity === 'HIGH') ? 'MALICIOUS' : row.findings.length ? 'SUSPICIOUS' : 'SAFE';
-    log(`  ${VERDICT_COLOR[worst](worst.padEnd(10))} ${printable(label(row))}`);
-    for (const f of row.findings) {
-      log(`      [${f.severity}] ${f.rule}: ${printable(f.summary)}`);
-    }
-  }
-  for (const n of [...(verdict?.notes ?? []), ...result.warnings]) log(dim(`  note: ${printable(n)}`));
-  if (result.error) {
-    log(`\ninstall error: ${printable(result.error)}`);
-    const tail = result.output.stderr.trim().split('\n').slice(-6).join('\n');
-    if (tail) log(dim(printable(tail).replace(/\\x0a/g, '\n')));
-  }
-
-  log(dim(`\nevidence: ${printable(join(workDir, 'evidence.json'))}`));
-  log(dim('limit: this checks what runs at INSTALL time. Code that only misbehaves when imported is not exercised yet (stage 4).'));
-  const headline = {
-    PASS: green('RESULT: PASS     nothing suspicious ran at install time. Safe to run: npm ci'),
-    BLOCKED: red('RESULT: BLOCKED  a dependency behaved maliciously at install time. Do not install.'),
-    REVIEW: yellow('RESULT: REVIEW   suspicious install-time behavior. Read the findings before installing.'),
-    FAILED: red('RESULT: FAILED   the check could not complete, so this is NOT a pass.'),
-  }[result_];
-  log(`\n${headline}`);
-  return EXIT[result_];
-}
-
-function usage() {
-  console.log(`usage: taster check [project-dir] [--json]
-
-  Installs the project's whole dependency tree inside a sandbox with no network, records what every
-  install script does, and judges it. Run it before npm install.
-
-  exit codes: 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED`);
-}
-
-async function main(argv) {
-  const [cmd, ...rest] = argv;
-  if (cmd !== 'check') { usage(); return cmd === undefined || cmd === '--help' || cmd === '-h' ? 0 : EXIT.FAILED; }
-  const json = rest.includes('--json');
-  const dir = rest.find((a) => !a.startsWith('--')) ?? '.';
-  return check(dir, { json });
+  for (const line of renderReport(report, { fast, verbose })) emit(line);
+  return code;
 }
 
 // Run only when executed directly (tests import the pure helpers above).
