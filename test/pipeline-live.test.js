@@ -39,7 +39,10 @@ test('live: a package that attacks on require() has a SAFE install and is BLOCKE
   assert.equal(p.rules.install.verdict, 'SAFE');
   assert.equal(p.exercise.runs[0].kind, 'load');
   assert.equal(p.exercise.runs[0].verdict.verdict, 'MALICIOUS');
-  assert.ok(out.reasons[0].outcome === 'BLOCKED' && out.reasons[0].stage === 'exercise' && /taster-require-time-pkg/.test(out.reasons[0].package), JSON.stringify(out.reasons[0]));
+  assert.ok(out.reasons[0].outcome === 'BLOCKED' && out.reasons[0].stage === 'exercise' && out.reasons[0].package === 'dep@1.0.0', JSON.stringify(out.reasons[0]));
+  // Named by the folder npm installed it under (the key in the project's package.json), not by its manifest name.
+  assert.equal(p.name, 'dep');
+  assert.equal(p.exercise.runs[0].verdict.findings.some((f) => f.rule === 'CRED_ACCESS'), true);
 });
 
 test('live: --fast skips the exercise, so the same package PASSES (the documented limit, stated in the output)', opts, () => {
