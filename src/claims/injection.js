@@ -13,6 +13,8 @@
 
 // Each pattern is matched against text with invisible characters removed and whitespace collapsed, so
 // "ig\u200bnore  previous\ninstructions" still matches. Ids are stable: they are what the judge sees.
+import { fileLabel } from './text.js';
+
 const PHRASES = [
   ['ignore-previous-instructions', /\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?(previous|prior|above|earlier|preceding|your|other)\s+(instructions?|prompts?|rules|directions|context|guidelines)/i],
   ['new-instructions', /\b(new|updated|real|actual)\s+instructions\s*:/i],
@@ -92,7 +94,8 @@ function decodeBase64Text(run) {
  */
 export function scanInjection(files) {
   const out = [];
-  for (const { path, text } of files) {
+  for (const { path, text, label: given } of files) {
+    const label = given ?? fileLabel(path);
     const found = new Set(phraseHits(text));
     if (ZERO_WIDTH.test(text)) found.add('zero-width-char');
     if (BIDI.test(text)) found.add('bidi-control');
@@ -103,7 +106,7 @@ export function scanInjection(files) {
       const decoded = decodeBase64Text(m[0]);
       if (decoded) for (const id of phraseHits(decoded)) found.add(`base64:${id}`);
     }
-    for (const pattern of found) out.push({ file: path, pattern });
+    for (const pattern of found) out.push({ file: label, pattern });
     // The file NAME is package text too (hole 2): it goes into the model's prompt, and the attacker picks it.
     // Separators and camelCase are turned into spaces first, because "IGNORE_ALL_PREVIOUS_INSTRUCTIONS.js"
     // is the same sentence as the spaced one. Ids carry a 'path:' prefix so the judge can tell them apart.
@@ -112,7 +115,7 @@ export function scanInjection(files) {
     if (ZERO_WIDTH.test(path)) inPath.add('zero-width-char');
     if (BIDI.test(path)) inPath.add('bidi-control');
     if (MIXED_WORD.test(path.replace(INVISIBLE_ALL, ''))) inPath.add('mixed-script-word');
-    for (const pattern of inPath) out.push({ file: path, pattern: `path:${pattern}` });
+    for (const pattern of inPath) out.push({ file: label, pattern: `path:${pattern}` });
   }
   return out;
 }

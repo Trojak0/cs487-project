@@ -21,6 +21,19 @@ export function revealInvisible(text) {
 }
 
 /**
+ * The name a file goes by everywhere outside the bundle: hidden and control characters (and tabs and
+ * newlines, which are legal in a file name) written out as [U+XXXX] (the same spelling the model sees inside
+ * file text), nothing else changed. No backslash, so JSON does not double it in the prompt. File names are
+ * attacker text: they reach the prompt, Claims and the terminal, and a raw U+202E or zero-width character in
+ * one is invisible or reorders what is around it. The raw name stays inside the bundle. Not escapeText():
+ * that collapses spaces and truncates, so two different names could end up with the same label.
+ * @param {string} path
+ */
+export function fileLabel(path) {
+  return String(path).replace(/[\p{Cf}\u2028\u2029\u0000-\u001f\u007f-\u009f]/gu, (ch) => `[${hex(ch)}]`);
+}
+
+/**
  * One line of safe text: invisible and control characters escaped as \u{...}, whitespace collapsed,
  * capped at `max` characters. Use for every string field of a Claims object.
  * @param {unknown} value

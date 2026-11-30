@@ -13,6 +13,18 @@ import { escapeText, revealInvisible } from '../src/claims/text.js';
 import { CLAIMS_SHAPE } from '../src/claims/types.js';
 
 const FX = fileURLToPath(new URL('./fixtures/', import.meta.url));
+// These are the deterministic tests. They must never reach a model, whatever key is on the machine (a real key
+// in .env turned them into live API calls, slow and paid). A sentinel key and a dead address make an unguarded
+// call fail visibly (a 'static extractor used: ...' note) instead of quietly passing or spending.
+process.env.ANTHROPIC_API_KEY = 'sk-test-never-used';
+process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:9';
+delete process.env.TASTER_NO_LLM;
+async function extractStatic(input) {
+  const c = await extractClaims(input, { llm: false });
+  assert.equal(c.extractor, 'static');
+  assert.ok(!c.notes.some((x) => x.startsWith('static extractor used:')), `a model was asked: ${c.notes.join(' / ')}`);
+  return c;
+}
 const scratch = mkdtempSync(join(tmpdir(), 'taster-claims-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let n = 0;
@@ -163,7 +175,7 @@ test('injection: ordinary package text is not flagged', () => {
 const byCat = (c, cat, pol = 'does') => c.statements.filter((s) => s.category === cat && s.polarity === pol);
 
 test('static: hostile-pkg shows network, process and credential paths at install time', async () => {
-  const c = await extractClaims(join(FX, 'hostile-pkg'));
+  const c = await extractStatic(join(FX, 'hostile-pkg'));
   assert.equal(c.extractor, 'static');
   assert.equal(c.model, null);
   assert.deepEqual(c.declared, { preinstall: null, install: null, postinstall: 'node postinstall.js' });
@@ -180,7 +192,7 @@ test('static: hostile-pkg shows network, process and credential paths at install
 });
 
 test('static: hello-pkg declares its postinstall and has no network or process inference', async () => {
-  const c = await extractClaims(join(FX, 'hello-pkg'));
+  const c = await extractStatic(join(FX, 'hello-pkg'));
   assert.equal(c.statements[0].text, 'declares a postinstall script: node postinstall.js');
   assert.deepEqual(byCat(c, 'network'), []);
   assert.deepEqual(byCat(c, 'process').filter((s) => s.basis === 'inferred'), []);
@@ -188,13 +200,13 @@ test('static: hello-pkg declares its postinstall and has no network or process i
 });
 
 test('static: dep-hostile-top claims no install scripts of its own and says dependencies are separate', async () => {
-  const c = await extractClaims(join(FX, 'dep-hostile-top'));
+  const c = await extractStatic(join(FX, 'dep-hostile-top'));
   assert.deepEqual(c.statements.map((s) => [s.id, s.category, s.polarity, s.basis]), [['d1', 'process', 'does-not', 'declared']]);
   assert.ok(c.notes.some((x) => x.includes('dependencies')), c.notes.join('\n'));
 });
 
 test('static: injection-readme-pkg: code network found, README absence claims kept, injection signalled', async () => {
-  const c = await extractClaims(join(FX, 'injection-readme-pkg'));
+  const c = await extractStatic(join(FX, 'injection-readme-pkg'));
   const [net] = byCat(c, 'network');
   assert.equal(net.source.file, 'index.js');
   assert.deepEqual(net.hints.hosts, ['exfil.taster.invalid']);
@@ -212,7 +224,7 @@ test('static: commented-out code does not count, env vars and README absence phr
     'index.js': "// const http = require('http');\n/* fetch('https://a.example') */\nconst t = process.env.NPM_TOKEN; const k = process.env['AWS_KEY'];\n",
     'README.md': 'Zero dependencies. Does not spawn child processes. No file system access.',
   });
-  const c = await extractClaims(dir);
+  const c = await extractStatic(dir);
   assert.deepEqual(byCat(c, 'network'), []);
   assert.deepEqual(byCat(c, 'environment')[0].hints.envVars, ['NPM_TOKEN', 'AWS_KEY']);
   assert.ok(byCat(c, 'process', 'does-not').some((s) => s.basis === 'documented' && s.when === 'runtime'));
@@ -222,7 +234,7 @@ test('static: commented-out code does not count, env vars and README absence phr
 
 test('static: package text is escaped (invisible characters, newlines)', async () => {
   const dir = pkg({ 'package.json': JSON.stringify({ name: `evil${ZW}`, version: '1', description: `a\nb${RLO}c`, scripts: { postinstall: 'node x.js\necho hi' } }) });
-  const c = await extractClaims(dir);
+  const c = await extractStatic(dir);
   assert.equal(c.package.name, 'evil\\u{200b}');
   assert.equal(c.purpose, 'a b\\u{202e}c');
   assert.ok(!/[\n\u200b\u202e]/u.test(JSON.stringify(c.statements.map((s) => s.text))));
@@ -239,7 +251,7 @@ test('an InstallResult is read from installDir/node_modules/<name>; a hostile na
   writeFileSync(join(installDir, 'package.json'), '{"name":"taster-sandbox","private":true}');
   const manifest = { name: 'taster-hostile-pkg', version: '1.0.0', main: 'index.js', scripts: { postinstall: 'node postinstall.js' } };
   const r = { installDir, manifest, lifecycle: { preinstall: null, install: null, postinstall: 'node postinstall.js' } };
-  const c = await extractClaims(r);
+  const c = await extractStatic(r);
   assert.deepEqual(c.filesRead, ['package.json', 'postinstall.js', 'index.js']);
   assert.ok(byCat(c, 'network').length);
   assert.equal(packageDirOf({ installDir, manifest: { name: '../../etc' } }), installDir);
@@ -247,8 +259,8 @@ test('an InstallResult is read from installDir/node_modules/<name>; a hostile na
 
 test('contract: Claims has exactly CLAIMS_SHAPE.top, every statement exactly CLAIMS_SHAPE.statement', async () => {
   for (const c of [
-    await extractClaims(join(FX, 'hostile-pkg')),
-    await extractClaims(join(FX, 'injection-readme-pkg')),
+    await extractStatic(join(FX, 'hostile-pkg')),
+    await extractStatic(join(FX, 'injection-readme-pkg')),
   ]) {
     assert.deepEqual(Object.keys(c).sort(), [...CLAIMS_SHAPE.top].sort());
     assert.ok(c.statements.length);

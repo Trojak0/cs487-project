@@ -13,7 +13,7 @@
 // human) can see what the extractor did NOT look at.
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { escapeText } from './text.js';
+import { escapeText, fileLabel } from './text.js';
 
 export const DEFAULT_LIMITS = {
   maxFileBytes: 24_000,   // ~6K tokens: enough for a README or a real entry file, cheap on Haiku
@@ -99,7 +99,7 @@ function exportTargets(exp, out = []) {
  * Build the bundle of files shown to the extractors.
  * @param {string} dir  the package directory
  * @param {{ manifest?: Object, lifecycle?: import('../install/types.js').LifecycleScripts, limits?: Partial<typeof DEFAULT_LIMITS> }} [opts]
- * @returns {{ files: { path: string, role: string, text: string, truncated: boolean, bytes: number }[], notes: string[] }}
+ * @returns {{ files: { path: string, label: string, role: string, text: string, truncated: boolean, bytes: number }[], notes: string[] }}
  *   path is package-relative with '/' separators. Notes are escaped.
  */
 export function buildBundle(dir, opts = {}) {
@@ -163,7 +163,7 @@ export function buildBundle(dir, opts = {}) {
       note(`${p.rel}: truncated, shown ${room} of ${buf.length} bytes`);
     }
     total += Buffer.byteLength(text);
-    files.push({ path: p.rel, role, text, truncated, bytes: buf.length });
+    files.push({ path: p.rel, label: fileLabel(p.rel), role, text, truncated, bytes: buf.length });
     return true;
   };
 
