@@ -15,10 +15,7 @@ import { declaredStatements, lifecycleOf, staticStatements } from './static.js';
 import { LLM_SCHEMA, boundaryToken, systemPrompt, userPrompt } from './llm.js';
 import { validateLlmClaims } from './validate.js';
 import { escapeText } from './text.js';
-
-// npm's rules for a package name (lowercase, url-safe, optional @scope/). Checked before the name is used
-// to build a path: a manifest name of "../../x" must not walk us out of node_modules.
-const NPM_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+import { isPackageName } from '../install/package-name.js';
 
 /**
  * Where the package's own files are, for an InstallResult. For a tarball install the package is
@@ -28,7 +25,7 @@ const NPM_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
  */
 export function packageDirOf(r) {
   const name = r.manifest?.name;
-  if (typeof name === 'string' && NPM_NAME.test(name) && !name.split('/').includes('..')) {
+  if (isPackageName(name)) {
     const p = safePath(r.installDir, `node_modules/${name}/package.json`);
     if (!('refused' in p)) return join(r.installDir, 'node_modules', name);
   }
