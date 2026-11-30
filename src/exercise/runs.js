@@ -82,7 +82,7 @@ export async function exerciseRuns(installResult, opts = {}) {
   for (const env of envVariants) await record('load', loadOnlyProgram(name), env);
   await record('api', { generator: 'template', model: null, source: buildTemplateProgram(name), notes: [] });
 
-  if (llm !== true) { notes.push('model run not requested (pass llm: true)'); return { runs, modelReply: null, notes }; }
+  if (llm !== true) { notes.push('model run not requested (LLM stages are off)'); return { runs, modelReply: null, notes }; }
   if (!alwaysRunModel && runs.some((r) => r.verdict?.verdict === 'MALICIOUS')) {
     notes.push('model run skipped: an earlier run is already MALICIOUS');
     return { runs, modelReply: null, notes };

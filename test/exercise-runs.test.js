@@ -194,6 +194,8 @@ test('runs: model trouble (the client throws) is a note, not a throw, and not a 
 test('runs: without llm:true the notes say the model was not requested', async () => {
   const { notes } = await exerciseRuns(fakeInstall(), { sandbox: fakeSandbox([TRACE_OK, TRACE_OK]) });
   assert.ok(notes.some((x) => /model run not requested/.test(x)), notes.join('|'));
+  // The CLI user never typed llm:true; the note must not tell them to (they have --no-llm and a key to think about).
+  assert.ok(!notes.some((x) => /llm: true|llm:true/.test(x)), notes.join('|'));
 });
 
 test('runs: a program passed in opts is ignored; exerciseRuns decides what runs', async () => {
