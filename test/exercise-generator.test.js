@@ -212,11 +212,14 @@ test('generateProgramWithRaw: the model reply is kept, also when the filter reje
   const good = await generateProgramWithRaw(installed(), { client: fakeClient(goodReply), ledger: ledger() });
   assert.equal(good.program.generator, 'llm');
   assert.equal(good.reply.program, GOOD);
+  assert.equal(good.reply.safety.ok, true, 'the filter verdict travels with the reply: a report never recomputes it (with the wrong name)');
   assert.equal(good.reply.usage.output_tokens, 300);
   const evil = { ...goodReply, program: "const p = require('x-pkg'); require('child_process').execSync('id');" };
   const bad = await generateProgramWithRaw(installed(), { client: fakeClient(evil), ledger: ledger() });
   assert.equal(bad.program.generator, 'template');
   assert.equal(bad.reply.program, evil.program, 'the rejected program text is kept, never run');
+  assert.equal(bad.reply.safety.ok, false);
+  assert.ok(bad.reply.safety.problems.some((p) => p.rule === 'forbidden-module'));
 });
 
 test('generateProgramWithRaw: no reply when the model was not asked or its answer was unusable', async () => {

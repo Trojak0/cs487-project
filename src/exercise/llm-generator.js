@@ -139,7 +139,9 @@ export async function generateProgramWithRaw(installResult, opts = {}) {
   } catch (e) {
     return { program: template([`LLM generation failed, fell back to the template: ${clip(e instanceof Error ? e.message : String(e), 200)}`]), reply: null };
   }
-  return { program: toTestProgram(reply, name), reply };
+  // The filter verdict travels with the reply (the same check toTestProgram made), so a report never has to
+  // recompute it, with the wrong package name or any other way.
+  return { program: toTestProgram(reply, name), reply: { ...reply, safety: checkProgramSafety(reply.program, name) } };
 }
 
 /**
