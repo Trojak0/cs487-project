@@ -421,9 +421,9 @@ test('model cost is accounted: every claims call and the program call are listed
 // ---- stage 8b Jev ---------------------------------------------------------------------------------------------------
 /** A Jev stand-in that records what it was handed and answers as told. */
 const spyJev = (answer = {}) => {
-  const seen = [];
-  const jevJudge = (inputs) => { seen.push(inputs); return { label: 'SAFE', pMalicious: 0.01, confidence: 0.99, decision: 'ALLOW', advisory: true, explanation: [], rules: inputs.rulesVerdict, model: { id: 'spy', trainedOn: 'x', samples: 0 }, notes: [], ...answer }; };
-  return { seen, jevJudge };
+  const seen = [], opts = [];
+  const jevJudge = (inputs, o) => { seen.push(inputs); opts.push(o); return { label: 'SAFE', pMalicious: 0.01, confidence: 0.99, decision: 'ALLOW', advisory: true, explanation: [], rules: inputs.rulesVerdict, model: { id: 'spy', trainedOn: 'x', samples: 0 }, notes: [], ...answer }; };
+  return { seen, opts, jevJudge };
 };
 const hasNet = (ev) => ev.network.length > 0;
 
@@ -509,4 +509,11 @@ test('Jev reads each package\'s OWN install evidence: a hostile sibling\'s scrip
   assert.equal(a.rulesVerdict.verdict, 'SAFE');
   assert.ok(evil.installEvidence.processes.length > 0, 'the hostile one has its own');
   assert.equal(evil.rulesVerdict.verdict, 'MALICIOUS');
+});
+
+test('Jev is told which package each judgment is for (the evaluation runner picks out one package by it)', async () => {
+  const spy = spyJev();
+  const inst = project({ deps: ['a'], packages: { a: man('a', '2.5.0'), c: man('c') } });
+  await run(inst, { deps: { installPackage: async () => inst, jevJudge: spy.jevJudge } });
+  assert.deepEqual(spy.opts.map((o) => o?.package), [{ name: 'a', version: '2.5.0' }, { name: 'c', version: '1.0.0' }]);
 });

@@ -28,7 +28,7 @@
  *                   result: null|{ decision: string, pMalicious: number|null, advisory: boolean } }} jev
  *           Jev's inputs as the named feature vector (a training row) and what it said (advisory unless trained)
  * @property {number} elapsedMs
- * @property {string|null} reportPath       the saved report.json, null when there is none
+ * @property {string|null} reportPath       the saved copy of the pipeline report (runSample writes it under <out>/reports; the pipeline's own copy is scratch and is deleted), null when there is none
  */
 
 export const CATEGORIES = Object.freeze(['detected', 'flagged', 'missed', 'could-not-run']);
