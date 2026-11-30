@@ -4,7 +4,8 @@
 // writes down every variable it can see, and checks the sentinels are not among them. A positive control (a
 // variable we DO pass must be visible) shows the probe works, so an empty result cannot pass by accident.
 //
-// The install runs in a child process so the sentinels live only in that child's environment.
+// The install runs in a child process (test/helpers/install-runner.js, a file: see the note there) so the
+// sentinels live only in that child's environment.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync } from 'node:fs';
@@ -16,19 +17,13 @@ import { packFixture } from '../src/install/pack-fixture.js';
 
 const hasStrace = spawnSync('strace', ['-V']).status === 0;
 const FIXTURE = fileURLToPath(new URL('./fixtures/env-probe-pkg', import.meta.url));
-const INSTALL = fileURLToPath(new URL('../src/install/install.js', import.meta.url));
-
-const RUNNER = `
-import { installPackage } from ${JSON.stringify(INSTALL)};
-const result = await installPackage({ source: { kind: 'tarball', path: process.argv[1] }, trace: process.argv[2] === 'trace', traceScope: 'scripts' });
-console.log(JSON.stringify({ installDir: result.installDir, error: result.error ?? null }));
-`;
+const RUNNER = fileURLToPath(new URL('./helpers/install-runner.js', import.meta.url));
 
 for (const trace of [false, true]) {
   test(`live: host secrets do not reach an install script (${trace ? 'traced' : 'untraced'} install)`,
     { skip: trace && !hasStrace && 'strace not installed' }, (t) => {
       const tgz = packFixture(FIXTURE, mkdtempSync(join(tmpdir(), 'taster-envprobe-pack-')));
-      const r = spawnSync(process.execPath, ['--input-type=module', '-e', RUNNER, tgz, trace ? 'trace' : 'plain'], {
+      const r = spawnSync(process.execPath, [RUNNER, tgz, trace ? 'trace' : 'plain'], {
         encoding: 'utf8',
         env: { ...process.env, ANTHROPIC_API_KEY: 'sk-ant-TASTERLEAKSENTINEL', TASTER_TEST_SECRET: 'TASTERLEAKSENTINEL' },
       });
