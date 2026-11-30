@@ -101,3 +101,13 @@ test('live: -v prints every run, and the human report ends with a RESULT line ma
   assert.match(r.stdout.trim().split('\n').at(-1), /^RESULT: BLOCKED/);
   assert.match(r.stdout, /^[\x20-\x7e\n]*$/, 'printable ASCII only');
 });
+
+// RT-9 (red-team): a downloader behind a wrapper. The unit tests in verdict-wrappers.test.js use invented process
+// records; this is the check that a REAL trace carries what they assume (the wrapper process, with the tool in its argv).
+test('live: `sudo /usr/bin/curl` in a postinstall is a downloader finding that names the wrapper', opts, () => {
+  const { out } = check(projectWith('redteam-wrapped-downloader'), '--fast');
+  const f = out.verdict.findings.find((x) => x.rule === 'SPAWN_DOWNLOADER');
+  assert.ok(f, `no SPAWN_DOWNLOADER among: ${out.verdict.findings.map((x) => x.rule).join(', ')}`);
+  assert.match(f.summary, /curl \(via sudo\)/);
+  assert.equal(out.outcome, 'REVIEW', JSON.stringify(out.reasons));
+});
