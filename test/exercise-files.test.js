@@ -3,7 +3,7 @@
 // with a replica before this test: a package can plant a symlink where the host is about to write, and the
 // host's writeFileSync follows it, overwriting a host file. This is the failing-test-first for that hole.
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, lstatSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, lstatSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -102,4 +102,28 @@ test('a FIFO where the trace should be is refused, not waited on forever', (t) =
   const fifo = join(s.traceDir, 'exercise-9.log');
   if (spawnSync('mkfifo', [fifo]).status !== 0) return t.skip('mkfifo not available');
   assert.throws(() => readTraceFile(fifo));
+});
+
+// The directories themselves can be swapped: the package ran inside the scratch tree, so it could have
+// replaced <work>/trace (or <work>/install) with a symlink to somewhere else. Files created "inside" them
+// would then land at the symlink's target, on the host.
+test('a trace directory replaced by a symlink is refused and nothing is created at its target', () => {
+  const s = scratch();
+  const elsewhere = join(s.root, 'elsewhere');
+  mkdirSync(elsewhere);
+  rmSync(s.traceDir, { recursive: true });
+  symlinkSync(elsewhere, s.traceDir);
+  assert.throws(() => createProgramFile(s.installDir, s.traceDir, 'PROGRAM'), /symlink|not a directory/i);
+  assert.deepEqual(readdirSync(elsewhere), [], 'a file was created through the symlinked directory');
+  assert.deepEqual(readdirSync(s.installDir), [], 'no program was left behind either');
+});
+
+test('an install directory replaced by a symlink is refused too', () => {
+  const s = scratch();
+  const elsewhere = join(s.root, 'elsewhere2');
+  mkdirSync(elsewhere);
+  rmSync(s.installDir, { recursive: true });
+  symlinkSync(elsewhere, s.installDir);
+  assert.throws(() => createProgramFile(s.installDir, s.traceDir, 'PROGRAM'), /symlink|not a directory/i);
+  assert.deepEqual(readdirSync(elsewhere), []);
 });

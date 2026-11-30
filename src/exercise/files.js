@@ -11,18 +11,29 @@
 //  1. Never parse numbers out of names the package may have chosen. Count up from 1 and try each name.
 //  2. Create with the 'wx' flag (O_CREAT|O_EXCL): it fails if ANYTHING is already at that name, including a
 //     symlink, even a dangling one, and it never follows one.
-//  3. Read the trace with O_NOFOLLOW and require a regular file, checked on the open descriptor (not on the
+//  3. The directories themselves can be swapped for symlinks (the package ran inside the scratch tree), so both
+//     are checked to be real directories before anything is created in them.
+//  4. Read the trace with O_NOFOLLOW and require a regular file, checked on the open descriptor (not on the
 //     path, which could be swapped between the check and the read).
-import { closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MAX_RUNS = 1000;
+
+/** Throws unless `dir` is a real directory (not a symlink to one). Called right before creating files in it. */
+export function assertRealDir(dir) {
+  const st = lstatSync(dir);
+  if (st.isSymbolicLink()) throw new Error(`${dir} is a symlink, not a directory: the package replaced it`);
+  if (!st.isDirectory()) throw new Error(`${dir} is not a directory`);
+}
 
 /**
  * Create the program file and the (empty) trace file for a new run, under names nothing occupied.
  * @returns {{ id: number, programFile: string, traceFile: string }}
  */
 export function createProgramFile(installDir, traceDir, source) {
+  assertRealDir(installDir);
+  assertRealDir(traceDir);
   for (let id = 1; id <= MAX_RUNS; id++) {
     const programFile = join(installDir, `.taster-exercise-${id}.cjs`);
     const traceFile = join(traceDir, `exercise-${id}.log`);
