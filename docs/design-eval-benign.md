@@ -49,3 +49,20 @@ Consequences, stated so nobody is surprised later:
 - `latest` is whatever was latest at `resolvedAt`. A later resolve would give a different file, so the committed file is
   the dataset and the script is only how it was made.
 - The CLI scripts are glue and are not unit-tested; the logic they call is.
+
+## The report (`npm run eval:report`, `src/eval/report.js`)
+
+Reads the two `results.json` files and writes `docs/eval-report.md`. It refuses to combine halves made by different tool
+commits, arms or feature versions, and it warns when a half's tool tree was dirty or does not say (only a literal
+`dirty: false` is clean).
+
+- **Attribution.** A malicious sample is credited only where the blamed package is the sample. The install stage names
+  real package names (a comma-joined list); every other stage names the alias `sample@<version>`. Anything else
+  (`lifecycle:unknown`, null, a dependency) is not credited. A detection whose BLOCKED reason blames only a dependency
+  is downgraded to flagged if the sample is blamed by a REVIEW reason, else it is "flagged via a dependency", by name.
+- **Two headline lines per half.** Malicious: caught over what ran, and caught over all samples with could-not-run
+  counted as not caught. Benign: flagged over what ran, and not-a-clean-pass over all samples ("false FAILED" counted).
+  Each carries a 95% Wilson interval. Neither line is hidden: one alone either flatters us or hides that the tool is
+  decent on what it can run.
+- **Known limit:** a dependency literally named `sample` that appears in a sample's tree would be credited as the sample
+  at the non-install stages (the alias form `sample@x`). We have not seen one, and it would only affect attribution.

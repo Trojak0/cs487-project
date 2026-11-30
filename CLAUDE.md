@@ -111,6 +111,7 @@ npm run eval:fetch        # turn the drawn samples into tarballs (extract + pack
 npm run eval:resolve-benign # benign half 1: popular names -> pinned candidates (network: registry metadata only; writes datasets/benign-candidates.json)
 npm run eval:select-benign  # benign half 2: all install-script candidates + a seeded draw of the rest -> datasets/benign-draw.json (pure)
 npm run eval:fetch-benign -- --out=<dir>  # benign half 3: npm pack the pinned tarballs (no install), verify sha512, write fetched.json; then eval:run --draw=datasets/benign-draw.json --fetched=<dir>
+npm run eval:report -- --malicious=<dir> --benign=<dir>  # both results.json files -> docs/eval-report.md (rates with intervals, both headline lines, attribution; pure)
 npm run eval:run          # the drawn samples through the whole pipeline, one at a time (VM only; resumable; see docs/design-eval-runner.md)
 ```
 

@@ -33,7 +33,8 @@
     "eval:run": "node scripts/eval-run.js",
     "eval:resolve-benign": "node scripts/eval-resolve-benign.js",
     "eval:select-benign": "node scripts/eval-select-benign.js",
-    "eval:fetch-benign": "node scripts/eval-fetch-benign.js"
+    "eval:fetch-benign": "node scripts/eval-fetch-benign.js",
+    "eval:report": "node scripts/eval-report.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
