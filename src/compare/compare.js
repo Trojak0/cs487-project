@@ -108,35 +108,75 @@ function netSummary(n, b) {
 const dnsSummary = (d) => safeText(`dns ${d.qtype ?? '?'} ${d.name}${d.ok ? '' : ' (failed)'}${d.truncated ? ' (name cut off)' : ''}`);
 const procSummary = (p) => safeText(`exec ${p.argv ? p.argv.join(' ') : p.exe}`, 160);
 
+const PROGRAMS = new Set(['template', 'model']);
+
+/**
+ * What makes two entries "the same behavior" when the template run and the model run both did it: what was done
+ * and whether it worked, never how many times (a read the template did once and the model program three times is
+ * one behavior, and must not be mislabelled "model run only" because the counts differ).
+ */
+function sameBehavior(type, e) {
+  const k = {
+    file: [e.op, e.path, e.to, e.ok, e.errno],
+    network: [e.kind, e.address, e.port, e.protocol, e.ok, e.errno],
+    dns: [e.qtype, e.name, e.ok],
+    process: [e.exe, ...(e.argv ?? [])],
+  }[type];
+  return JSON.stringify([type, e.origin, ...k]);
+}
+
 /**
  * Pull the notable, package-attributable behavior out of each Evidence record.
- * @param {import('../trace/types.js').Evidence[]} evidenceList
+ * @param {Array<import('../trace/types.js').Evidence | { evidence: import('../trace/types.js').Evidence, program: 'template'|'model' }>} evidenceList
+ *   An entry is plain Evidence, or Evidence tagged with the exercise program that produced it. Both exercise runs
+ *   label their evidence 'exercise:<package>', so only the caller knows which was which. Tagged exercise behavior
+ *   gets ref.via ('template', 'model', or 'both' when both programs did the same thing, which then counts once).
+ *   A label on install Evidence, or an unknown label, is ignored with a note.
+ * @param {string[]} [notes]  where those notes go
  * @returns {Array<{ ref: import('./types.js').BehaviorRef, category: string, risk: string, [k: string]: any }>}
  *   ref is the public BehaviorRef; the other fields are what matching needs.
  */
-export function extractBehaviors(evidenceList) {
+export function extractBehaviors(evidenceList, notes = []) {
   const out = [];
-  for (const ev of evidenceList ?? []) {
-    if (!ev) continue;
+  const seen = new Map(); // sameBehavior key -> the entry already in `out`, for tagged behavior only
+  for (const item of evidenceList ?? []) {
+    if (!item) continue;
+    const tagged = typeof item === 'object' && item.evidence && typeof item.evidence === 'object';
+    const ev = tagged ? item.evidence : item;
     const run = ev.source === 'exercise' ? 'exercise' : 'install';
+    let program = null;
+    if (tagged) {
+      if (typeof item.program !== 'string' || !PROGRAMS.has(item.program)) notes.push(`A program label (${safeText(item.program, 20)}) was ignored: it is not 'template' or 'model', so that run's behavior carries no via.`);
+      else if (run !== 'exercise') notes.push(`A program label (${item.program}) on install Evidence was ignored: only exercise runs have a program.`);
+      else program = item.program;
+    }
     const mine = (x) => attributable(run, x.origin);
+    const add = (b, type, entry) => {
+      if (!program) { out.push(b); return; }
+      const key = sameBehavior(type, entry);
+      const prior = seen.get(key);
+      if (prior) { if (prior.ref.via !== program) prior.ref.via = 'both'; return; }
+      b.ref.via = program;
+      seen.set(key, b);
+      out.push(b);
+    };
     const ref = (type, entry, summary) => ({ run, type, origin: safeText(entry.origin ?? '(none)'), summary, entry });
 
     for (const f of (ev.files ?? []).filter(mine)) {
       const b = fileBehavior(f);
-      if (b) out.push({ ...b, category: 'filesystem', tags: f.tags ?? [], write: WRITE_OPS.has(f.op), paths: [f.path, f.to].filter(Boolean), ref: ref('file', f, fileSummary(f)) });
+      if (b) add({ ...b, category: 'filesystem', tags: f.tags ?? [], write: WRITE_OPS.has(f.op), paths: [f.path, f.to].filter(Boolean), ref: ref('file', f, fileSummary(f)) }, 'file', f);
     }
     for (const n of (ev.network ?? []).filter(mine)) {
       const b = networkBehavior(n);
-      if (b) out.push({ ...b, category: 'network', ref: ref('network', n, netSummary(n, b)) });
+      if (b) add({ ...b, category: 'network', ref: ref('network', n, netSummary(n, b)) }, 'network', n);
     }
     for (const d of (ev.dns ?? []).filter(mine)) {
       // Every name is an unknown host until a claim names it. DNS names carry data in tunneling attacks.
-      out.push({ risk: 'high', category: 'network', host: String(d.name ?? '').toLowerCase().replace(/\.$/, ''), ref: ref('dns', d, dnsSummary(d)) });
+      add({ risk: 'high', category: 'network', host: String(d.name ?? '').toLowerCase().replace(/\.$/, ''), ref: ref('dns', d, dnsSummary(d)) }, 'dns', d);
     }
     for (const p of (ev.processes ?? []).filter(mine)) {
       const b = processBehavior(p);
-      if (b) out.push({ ...b, category: 'process', ref: ref('process', p, procSummary(p)) });
+      if (b) add({ ...b, category: 'process', ref: ref('process', p, procSummary(p)) }, 'process', p);
     }
   }
   return out;
@@ -356,7 +396,9 @@ function contradicts(st, b, pkgName) {
 
 // ---- 5. findings -------------------------------------------------------------------------------------------
 const finding = (rule, severity, summary, evidence) => ({ rule, severity, origin: 'compare', summary, evidence });
-const summaries = (bs) => list(unique(bs.map((b) => b.ref.summary)));
+// 'model run only' goes in the finding text (not in ref.summary, which stays the plain description): a behavior only the
+// model-written program reached is the token-gated kind, and whoever reads the finding should know which program did it.
+const summaries = (bs) => list(unique(bs.map((b) => `${b.ref.summary}${b.ref.via === 'model' ? ' (model run only)' : ''}`)));
 
 function dependencyOrigins(behaviors, pkgName) {
   const deps = new Set();
@@ -448,9 +490,9 @@ function buildFindings(claims, statements, behaviors, unexplained, contradictedB
 export function compareClaims(claims, evidenceList, opts = {}) {
   const notes = [];
   const evs = (Array.isArray(evidenceList) ? evidenceList : [evidenceList]).filter(Boolean);
-  const behaviors = extractBehaviors(evs);
+  const behaviors = extractBehaviors(evs, notes);
   const pkg = claims?.package ?? opts.package ?? { name: '(unknown)', version: '' };
-  const runsSeen = new Set(evs.map((e) => (e.source === 'exercise' ? 'exercise' : 'install')));
+  const runsSeen = new Set(evs.map((e) => ((e.evidence ?? e).source === 'exercise' ? 'exercise' : 'install')));
 
   const toRef = (b) => b.ref;
   const deps = dependencyOrigins(behaviors, claims?.package?.name ?? opts.package?.name);
