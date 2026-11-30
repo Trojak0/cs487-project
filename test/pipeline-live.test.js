@@ -43,6 +43,11 @@ test('live: a package that attacks on require() has a SAFE install and is BLOCKE
   // Named by the folder npm installed it under (the key in the project's package.json), not by its manifest name.
   assert.equal(p.name, 'dep');
   assert.equal(p.exercise.runs[0].verdict.findings.some((f) => f.rule === 'CRED_ACCESS'), true);
+  // Jev saw the same attack, read the load run's rules verdict as its baseline, and is advisory: the BLOCKED above
+  // came from the rules, and no reason names the jev stage.
+  assert.equal(p.jev.rules.verdict, 'MALICIOUS');
+  assert.equal(p.jev.advisory, true);
+  assert.ok(!out.reasons.some((r) => r.stage === 'jev'), 'an advisory Jev adds no reason');
 });
 
 test('live: --fast skips the exercise, so the same package PASSES (the documented limit, stated in the output)', opts, () => {
@@ -57,6 +62,8 @@ test('live: a harmless package is PASS, and its direct dependency really was loa
   const { status, out } = check(projectWith('hello-pkg'));
   assert.equal(out.outcome, 'PASS', JSON.stringify(out.reasons));
   assert.equal(status, EXIT.PASS);
+  assert.ok(dep(out).jev, 'the harmless dependency has a Jev result');
+  assert.equal(dep(out).jev.advisory, true);
   const kinds = dep(out).exercise.runs.map((r) => `${r.kind}:${r.generator}`);
   assert.deepEqual(kinds, ['load:template', 'api:template']);
   assert.ok(dep(out).exercise.runs.every((r) => r.verdict && r.outcome.ok), 'every run left evidence and finished cleanly');
@@ -89,6 +96,8 @@ test('live: -v prints every run, and the human report ends with a RESULT line ma
   assert.match(r.stdout, /^LLM stages: off \(--no-llm\)/m);
   assert.match(r.stdout, /load run \(require\) +MALICIOUS/);
   assert.match(r.stdout, /Exercise detail \(-v\)/);
+  assert.match(r.stdout, /Jev detail \(-v\)/);
+  assert.match(r.stdout, /CLAIMS\/CMP +JEV/);
   assert.match(r.stdout.trim().split('\n').at(-1), /^RESULT: BLOCKED/);
   assert.match(r.stdout, /^[\x20-\x7e\n]*$/, 'printable ASCII only');
 });

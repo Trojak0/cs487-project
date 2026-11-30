@@ -8,7 +8,7 @@
 // findings are reported but never decide. Jev is optional (stubbed until piece 8).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { combineOutcome, envLabel, mergeVerdicts } from '../src/pipeline/outcome.js';
+import { combineOutcome, decisiveRules, envLabel, mergeVerdicts, worstExerciseRun } from '../src/pipeline/outcome.js';
 
 const finding = (rule, severity = 'HIGH', origin = 'lifecycle:evil:postinstall') => ({ rule, severity, origin, summary: `${rule} happened`, evidence: [] });
 const verdict = (v, findings = [], notes = []) => ({ verdict: v, findings, notes });
@@ -190,15 +190,29 @@ test('compare and metadata can only ADD reasons: a clean comparison never lowers
   assert.equal(sus.outcome, 'REVIEW');
 });
 
-test('Jev is optional: BLOCK is BLOCKED, MANUAL_REVIEW is REVIEW, ALLOW or no Jev adds nothing', () => {
-  const jev = (decision, p = 0.5) => ({ decision, pMalicious: p });
+test('a TRAINED Jev (advisory: false) decides: BLOCK is BLOCKED, MANUAL_REVIEW is REVIEW, ALLOW or no Jev adds nothing', () => {
+  const jev = (decision, p = 0.5) => ({ decision, pMalicious: p, advisory: false });
   assert.equal(combineOutcome(input({ packages: [pkg({ jev: jev('BLOCK', 0.97) })] })).outcome, 'BLOCKED');
   const rev = combineOutcome(input({ packages: [pkg({ jev: jev('MANUAL_REVIEW', 0.4) })] }));
   assert.equal(rev.outcome, 'REVIEW');
   assert.deepEqual(stages(rev), ['REVIEW:jev']);
   assert.match(rev.reasons[0].why, /0\.400/);
   for (const j of [jev('ALLOW', 0.01), null, undefined]) assert.equal(combineOutcome(input({ packages: [pkg({ jev: j })] })).outcome, 'PASS');
-  assert.doesNotThrow(() => combineOutcome(input({ packages: [pkg({ jev: { decision: 'BLOCK' } })] })));
+  assert.doesNotThrow(() => combineOutcome(input({ packages: [pkg({ jev: { decision: 'BLOCK', advisory: false } })] })));
+});
+
+test('an ADVISORY Jev (placeholder weights) decides nothing, even a confident BLOCK; a missing flag counts as advisory', () => {
+  for (const decision of ['BLOCK', 'MANUAL_REVIEW', 'ALLOW']) {
+    for (const advisory of [true, undefined, 'false', 0, null]) {
+      const r = combineOutcome(input({ packages: [pkg({ jev: { decision, pMalicious: 0.99, advisory } })] }));
+      assert.equal(r.outcome, 'PASS', `${decision} advisory=${String(advisory)}`);
+      assert.deepEqual(r.reasons, []);
+    }
+  }
+  // it adds no reasons, but never lowers what the rules found
+  const bad = combineOutcome(input({ packages: [pkg({ jev: { decision: 'ALLOW', pMalicious: 0.01, advisory: true }, comparison: { findings: [{ rule: 'CLAIM_CONTRADICTED', severity: 'HIGH' }] } })] }));
+  assert.equal(bad.outcome, 'REVIEW');
+  assert.deepEqual(stages(bad), ['REVIEW:compare']);
 });
 
 test('precedence: BLOCKED over FAILED over REVIEW over PASS, whatever order the reasons arrive in', () => {
@@ -268,4 +282,64 @@ test('mergeVerdicts: equal severities keep their order, and the inputs are not c
   const before = JSON.stringify([a, b]);
   assert.deepEqual(mergeVerdicts([a, b]).findings.map((f) => f.rule), ['A', 'B', 'C']);
   assert.equal(JSON.stringify([a, b]), before);
+});
+
+// ---- what Jev is handed: the rules that DECIDE, and the one exercise run it reads -----------------------------------
+const rr = (kind, generator, v, extra = {}) => ({ kind, generator, verdict: v === null ? null : verdict(v, v === 'SAFE' ? [] : [finding(`F_${kind}_${v}`, v === 'MALICIOUS' ? 'HIGH' : 'MEDIUM')]), ...extra });
+
+test('decisiveRules: the install verdict, every load run, and an API run only when the rules call it MALICIOUS', () => {
+  const install = verdict('SAFE');
+  assert.deepEqual(decisiveRules({ install, runs: [] }), install);
+  assert.equal(decisiveRules({ install, runs: [rr('load', 'template', 'SAFE'), rr('api', 'template', 'SAFE')] }).verdict, 'SAFE');
+  const load = decisiveRules({ install, runs: [rr('load', 'template', 'SUSPICIOUS')] });
+  assert.equal(load.verdict, 'SUSPICIOUS');
+  assert.deepEqual(load.findings.map((f) => f.rule), ['F_load_SUSPICIOUS']);
+  const api = decisiveRules({ install, runs: [rr('load', 'template', 'SAFE'), rr('api', 'template', 'SUSPICIOUS'), rr('api', 'llm', 'SUSPICIOUS')] });
+  assert.equal(api.verdict, 'SAFE', 'an API run\'s SUSPICIOUS is reported but not decisive (esbuild.serve() listens by design)');
+  assert.deepEqual(api.findings, []);
+  const bad = decisiveRules({ install, runs: [rr('api', 'llm', 'MALICIOUS')] });
+  assert.equal(bad.verdict, 'MALICIOUS');
+  assert.deepEqual(bad.findings.map((f) => f.rule), ['F_api_MALICIOUS']);
+  assert.equal(decisiveRules({ install: verdict('MALICIOUS', [finding('X')]), runs: [rr('load', 'template', 'SAFE')] }).verdict, 'MALICIOUS', 'the install verdict counts');
+  assert.equal(decisiveRules({ install: null, runs: [rr('load', 'template', 'SUSPICIOUS')] }).verdict, 'SUSPICIOUS', 'a missing install verdict is skipped, not fatal');
+  assert.equal(decisiveRules({ install, runs: [rr('load', 'template', null)] }).verdict, 'SAFE', 'a run with no verdict is skipped (the outcome already FAILs it)');
+  assert.equal(decisiveRules({ install: null, runs: [] }), null);
+  assert.equal(decisiveRules({ install }).verdict, 'SAFE', 'runs default to none');
+});
+
+test('decisiveRules agrees with combineOutcome on what decides (same rule, one place)', () => {
+  for (const [name, runs, expected] of [
+    ['load SUSPICIOUS', [rr('load', 'template', 'SUSPICIOUS')], 'REVIEW'],
+    ['API SUSPICIOUS', [rr('api', 'template', 'SUSPICIOUS')], 'PASS'],
+    ['API MALICIOUS', [rr('api', 'template', 'MALICIOUS')], 'BLOCKED'],
+  ]) {
+    const full = runs.map((r) => ({ ...r, outcome: { ok: true }, timedOut: false, error: null }));
+    const out = combineOutcome(input({ packages: [pkg({ exercise: { skipped: null, runs: full } })] })).outcome;
+    assert.equal(out, expected, name);
+    const d = decisiveRules({ install: verdict('SAFE'), runs }).verdict;
+    assert.equal({ SAFE: 'PASS', SUSPICIOUS: 'REVIEW', MALICIOUS: 'BLOCKED' }[d], expected, `${name}: decisive says ${d}`);
+  }
+});
+
+test('worstExerciseRun: the run with the worst verdict; ties go to the template API run; none gives null', () => {
+  assert.equal(worstExerciseRun([]), null);
+  assert.equal(worstExerciseRun(undefined), null);
+  const load = rr('load', 'template', 'SAFE'), tpl = rr('api', 'template', 'SAFE'), llm = rr('api', 'llm', 'SAFE');
+  assert.equal(worstExerciseRun([load, tpl, llm]), tpl, 'all SAFE: the template API run, which saw the most');
+  assert.equal(worstExerciseRun([tpl, load, llm]), tpl, 'order does not matter');
+  assert.equal(worstExerciseRun([load]), load, 'a single run');
+  const susp = rr('api', 'llm', 'SUSPICIOUS');
+  assert.equal(worstExerciseRun([load, tpl, susp]), susp, 'a worse verdict beats the tie-break');
+  const mal = rr('load', 'template', 'MALICIOUS');
+  assert.equal(worstExerciseRun([tpl, susp, mal]), mal);
+  assert.equal(worstExerciseRun([rr('load', 'template', 'SUSPICIOUS'), rr('api', 'template', 'SUSPICIOUS')]).kind, 'api', 'tie between equal verdicts: the template API run');
+  assert.equal(worstExerciseRun([rr('load', 'template', null), susp]), susp, 'a run with no verdict counts as SAFE, so it never outranks a judged worse one');
+  assert.equal(worstExerciseRun([susp, rr('api', 'template', null)]), susp);
+  assert.equal(worstExerciseRun([llm, tpl]), tpl, 'the model-written API run does not get the tie-break, whatever the order');
+  assert.equal(worstExerciseRun([load, rr('api', 'llm', 'SAFE'), tpl]), tpl);
+  const unk = rr('load', 'template', 'UNKNOWN');
+  assert.equal(worstExerciseRun([tpl, unk]), unk, 'a worse verdict beats the tie-break even by one rank (UNKNOWN over SAFE)');
+  assert.equal(worstExerciseRun([unk, tpl]), unk);
+  const first = rr('api', 'llm', 'SUSPICIOUS'), second = rr('api', 'llm', 'SUSPICIOUS');
+  assert.equal(worstExerciseRun([first, second]), first, 'a full tie keeps the earlier run');
 });

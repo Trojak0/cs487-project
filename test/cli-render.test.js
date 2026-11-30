@@ -101,8 +101,92 @@ test('notes, warnings and install-verdict notes are printed; time, model spend a
   assert.match(out, /report: \/w\/report\.json/);
 });
 
-test('Jev is not wired in yet, so no Jev column or line appears', () => {
+test('a report without any Jev result (an older report) shows no Jev column or line', () => {
   assert.doesNotMatch(text(report({ packages: [pkg({ rules: { install: verdict('SUSPICIOUS', [finding('X', 'MEDIUM')]), exercise: null } })] })), /jev/i);
+});
+
+// ---------------------------------------------------------------- Jev (stage 8b)
+
+const jevRes = (over = {}) => ({ label: 'SAFE', pMalicious: 0.02, confidence: 0.98, decision: 'ALLOW', advisory: true,
+  explanation: [{ name: 'rules_high', value: 0.69, weight: 1.5, contribution: 1.04 }, { name: 'exercise_net_connects', value: 1, weight: -0.5, contribution: -0.5 }],
+  rules: verdict('SAFE'), model: { id: 'jev-lr-placeholder-v1', trainedOn: 'fixtures + synthetic', samples: 256 },
+  notes: ['advisory: the pipeline outcome ignores this result until the weights are trained on real labeled runs', 'weights are a placeholder'], ...over });
+const withJev = (j, over = {}) => pkg({ jev: j, ...over });
+const jevCell = (j, over) => packageRow(withJev(j, over)).jev;
+
+test('the JEV column: the decision, ~ while advisory, no ~ once trained, - when Jev did not run, ERROR when it failed', () => {
+  assert.equal(jevCell(jevRes()), 'ALLOW~');
+  assert.equal(jevCell(jevRes({ decision: 'MANUAL_REVIEW' })), 'REVIEW~');
+  assert.equal(jevCell(jevRes({ decision: 'BLOCK' })), 'BLOCK~');
+  assert.equal(jevCell(jevRes({ decision: 'BLOCK', advisory: false })), 'BLOCK');
+  assert.equal(jevCell(jevRes({ advisory: undefined })), 'ALLOW~', 'a missing flag is advisory, as in the outcome');
+  assert.equal(jevCell(jevRes({ decision: 'weird' })), '?~');
+  assert.equal(jevCell(null), '-');
+  assert.equal(jevCell(null, { stageErrors: [{ stage: 'jev', error: 'boom' }] }), 'ERROR');
+  assert.equal(jevCell(jevRes(), { stageErrors: [{ stage: 'exercise', error: 'boom' }] }), 'ALLOW~', 'another stage\'s error is not Jev\'s');
+});
+
+test('the table has a JEV column after CLAIMS/CMP, with a legend that says advisory means it does not decide', () => {
+  const out = text(report({ packages: [withJev(jevRes()), pkg({ name: 'q', jev: jevRes({ decision: 'MANUAL_REVIEW' }) }), pkg({ name: 'r', jev: null })] }));
+  const lines = out.split('\n');
+  const head = lines.find((l) => l.startsWith('PACKAGE'));
+  assert.match(head, /CLAIMS\/CMP +JEV$/);
+  const row = (n) => lines.find((l) => l.startsWith(`${n}@`));
+  assert.match(row('p'), /ALLOW~$/);
+  assert.match(row('q'), /REVIEW~$/);
+  assert.match(row('r'), / -$/);
+  assert.ok(lines.some((l) => /JEV: .*~ = advisory.*does not decide/.test(l)), 'legend');
+  assert.doesNotMatch(text(report()), /JEV/, 'no package has a Jev result: no column');
+});
+
+test('hasFindings: a Jev REVIEW or BLOCK (even advisory) gets a details section; ALLOW does not; a Jev error does', () => {
+  assert.equal(hasFindings(withJev(jevRes())), false);
+  assert.equal(hasFindings(withJev(jevRes({ decision: 'MANUAL_REVIEW' }))), true);
+  assert.equal(hasFindings(withJev(jevRes({ decision: 'BLOCK' }))), true);
+  assert.equal(hasFindings(withJev(null, { stageErrors: [{ stage: 'jev', error: 'x' }] })), true);
+});
+
+test('the details section names what Jev said, whether it decides, and the notes that explain a disagreement', () => {
+  const j = jevRes({ decision: 'MANUAL_REVIEW', label: 'MALICIOUS', pMalicious: 0.97, confidence: 0.97,
+    notes: ['advisory: the pipeline outcome ignores this result until the weights are trained on real labeled runs', 'placeholder weights: Jev says BLOCK but the rules say SAFE (ALLOW); an uncalibrated model may not decide alone, so MANUAL_REVIEW', 'override: x raised to MANUAL_REVIEW', 'BOILERPLATE-NOTE weights are a placeholder'] });
+  const out = text(report({ packages: [withJev(j)] }));
+  const block = out.split('\n').filter((l) => /^  jev /.test(l) || /^             (placeholder|override)/.test(l));
+  assert.match(block[0], /^  jev {8}MANUAL_REVIEW \(advisory: shown, does not decide\); p\(malicious\) 0\.970, rules baseline SAFE$/);
+  assert.ok(block.some((l) => /placeholder weights: Jev says BLOCK but the rules say SAFE/.test(l)));
+  assert.ok(block.some((l) => /override: x raised/.test(l)));
+  assert.ok(!out.includes('BOILERPLATE-NOTE'), 'boilerplate notes are left to -v');
+  const trained = text(report({ packages: [withJev(jevRes({ decision: 'BLOCK', advisory: false }))] }));
+  assert.match(trained, /^  jev {8}BLOCK \(trained: decides\)/m);
+  assert.doesNotMatch(text(report({ packages: [withJev(jevRes())] })), /^  jev /m, 'ALLOW: no details');
+});
+
+test('a Jev stage error is printed like any other stage failure', () => {
+  assert.match(text(report({ packages: [withJev(null, { stageErrors: [{ stage: 'jev', error: 'jev boom' }] })] })), /^  jev {8}stage failed: jev boom$/m);
+});
+
+test('-v lists Jev\'s full reasoning for every package, clean ones too; without -v it does not', () => {
+  const r = report({ packages: [withJev(jevRes())] });
+  const v = text(r, { verbose: true });
+  assert.match(v, /Jev detail \(-v\)/);
+  assert.match(v, /^ +JEV: ALLOW \(advisory\)/m);
+  assert.match(v, /rules_high = 0\.69/);
+  assert.match(v, /weights are a placeholder/);
+  assert.doesNotMatch(text(r), /Jev detail|rules_high/);
+  assert.doesNotMatch(text(report(), { verbose: true }), /Jev detail/, 'no Jev results, no section');
+});
+
+test('Jev output is escaped and a malformed Jev result never throws', () => {
+  const hostile = jevRes({ decision: 'BLOCK\x1b[2J', notes: ['placeholder weights: Jev says \x1b[31mred'], rules: { verdict: 'SAFE\x07', findings: [] } });
+  const out = text(report({ packages: [withJev(hostile)] }), { verbose: true });
+  assert.doesNotMatch(out, /[^\x20-\x7e\n]/);
+  for (const bad of [{}, { decision: 5 }, { decision: 'BLOCK', explanation: 'no', rules: null, model: null, notes: null }, 'junk']) {
+    assert.doesNotThrow(() => text(report({ packages: [withJev(bad)] }), { verbose: true }), JSON.stringify(bad));
+  }
+});
+
+test('the time line includes the Jev stage when it ran', () => {
+  assert.match(text(report({ timings: { install: 5000, metadata: 10, claims: 200, exercise: 3000, compare: 20, jev: 40, total: 8300 } })), /compare 0\.0s, jev 0\.0s; total 8\.3s/);
+  assert.doesNotMatch(text(report()), /jev \d/);
 });
 
 // ---------------------------------------------------------------- the table row
@@ -364,4 +448,16 @@ test('llmLine: says plainly whether the model is on and what it sees, off by opt
   assert.match(llmLine({ use: false, why: 'TASTER_NO_LLM=1' }, {}), /off \(TASTER_NO_LLM=1\)/);
   assert.match(llmLine({ use: false, why: `x${ESC}` }, {}), /^[\x20-\x7e]*$/);
   assert.match(llmLine({ use: false, why: 'no API key' }, {}), /static claims and template test programs only/i);
+});
+
+test('Jev display edge cases: junk is "-", an error alone still makes the column, ALLOW is not listed beside other findings, a missing flag reads as advisory', () => {
+  assert.equal(jevCell('junk'), '-');
+  const onlyError = text(report({ packages: [withJev(null, { stageErrors: [{ stage: 'jev', error: 'x' }] })] }));
+  assert.match(onlyError, /CLAIMS\/CMP +JEV$/m);
+  assert.match(onlyError, /ERROR$/m);
+  const other = text(report({ packages: [withJev(jevRes(), { metadata: { findings: [finding('NO_REPOSITORY', 'MEDIUM')] } })] }));
+  assert.match(other, /NO_REPOSITORY/, 'the package has a details section');
+  assert.doesNotMatch(other, /^  jev /m, 'but Jev said ALLOW, so it adds no line');
+  assert.match(text(report({ packages: [withJev(jevRes({ decision: 'BLOCK', advisory: undefined }))] })), /^  jev {8}BLOCK \(advisory: shown, does not decide\)/m);
+  assert.match(text(report({ packages: [withJev(jevRes({ decision: 'BLOCK', rules: undefined }))] })), /rules baseline \?$/m);
 });

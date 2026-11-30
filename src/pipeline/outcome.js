@@ -2,13 +2,13 @@
 //
 // Order of precedence, highest first (the install-only outcome() in src/cli/taster.js, extended):
 //   BLOCKED  the rules judge called something MALICIOUS: the whole-project install trace, or any exercise run.
-//            Or Jev decided BLOCK. Wins even over a failed install or run: malware often breaks the run it rides on.
+//            Or a trained (non-advisory) Jev decided BLOCK. Wins even over a failed install or run: malware often breaks the run it rides on.
 //   FAILED   the check did not complete: the install failed, nothing was traced, there is no rules verdict, an
 //            exercise run left no evidence, did not finish cleanly or was killed by the timeout, or a stage threw.
 //            No evidence is not evidence of safety, so a broken check is never PASS (and never only REVIEW).
 //   REVIEW   something a person should read first: a SUSPICIOUS rules verdict on the install or on a LOAD run, a
 //            HIGH comparison finding (a claim the package broke, an injection attempt), a HIGH metadata finding,
-//            or a Jev MANUAL_REVIEW.
+//            or a trained Jev MANUAL_REVIEW.
 //   PASS     none of the above.
 //
 // Decided with Petr (docs/design-taster-check.md, "The pipeline"):
@@ -21,7 +21,10 @@
 //     they still reach MALICIOUS.
 //   - MEDIUM and LOW compare and metadata findings are reported, never decisive: UNDECLARED_NETWORK fires on
 //     many honest packages with vague READMEs, and NO_REPOSITORY on most small ones.
-//   - Jev is optional (stubbed until it is wired in): a missing result adds nothing.
+//   - Jev decides only when it is TRAINED (`advisory === false`). While its weights are a placeholder (fit on
+//     invented profiles, not real labeled runs) its probability is not evidence, so it is shown but decides
+//     nothing (principle 7, "no scores until there is data"). Anything other than a literal `false` counts as
+//     advisory: a malformed result must not start deciding outcomes. A missing result adds nothing.
 // Package names, rules and error text in the reasons are attacker-controlled: they are carried as plain text
 // and escaped where they are printed (the CLI), never here.
 
@@ -47,6 +50,34 @@ export function mergeVerdicts(verdicts) {
 }
 
 /**
+ * The rules verdicts that DECIDE for one package: its install scripts, its load run, and any API run the
+ * rules call MALICIOUS. An API run's MEDIUM/LOW findings are left out (they stay in the report, in compare and
+ * in Jev's features): we called its exports with made-up arguments, and opening a server or connecting
+ * somewhere is what many APIs are for (esbuild.serve() listens on 0.0.0.0:8000; measured). Credential access,
+ * persistence and exfiltration are never an API's job, so HIGH still decides.
+ * This is the same rule combineOutcome applies to the exercise runs, and it is the baseline Jev reads: "Jev
+ * agrees with the rules" then means the rules that actually decide the outcome, not a stricter or looser set.
+ * @param {{ install: import('../verdict/types.js').Verdict|null, runs?: Array<{ kind: string, verdict: import('../verdict/types.js').Verdict|null }> }} input
+ */
+export function decisiveRules({ install, runs = [] }) {
+  return mergeVerdicts([install, ...runs.filter((r) => r.kind === 'load' || r.verdict?.verdict === 'MALICIOUS').map((r) => r.verdict)]);
+}
+
+/**
+ * The one exercise run Jev reads: the worst verdict wins (a run with no verdict counts as SAFE here; the
+ * outcome already FAILs it). Ties go to the template API run, which exercises the most code; a full tie keeps
+ * the earlier run. Why one run: the features are a fixed-size vector, and "the worst thing it did" is the
+ * question (a limit recorded in STATUS: Jev does not see the other runs).
+ * @template {{ kind: string, generator: string, verdict: import('../verdict/types.js').Verdict|null }} R
+ * @param {R[]} [runs]
+ * @returns {R|null}
+ */
+export function worstExerciseRun(runs = []) {
+  const rank = (r) => VERDICT_RANK[r.verdict?.verdict ?? 'SAFE'] * 10 + (r.kind === 'api' && r.generator === 'template' ? 1 : 0);
+  return runs.reduce((w, r) => (!w || rank(r) > rank(w) ? r : w), null);
+}
+
+/**
  * Decide the project's outcome from every stage's result. Each reason names the stage that raised it, so the
  * report can say which stage caught what.
  *
@@ -55,7 +86,7 @@ export function mergeVerdicts(verdicts) {
  *             exercise?: { skipped?: string|null, runs: import('../exercise/types.js').RunRecord[] }|null,
  *             comparison?: import('../compare/types.js').Comparison|null,
  *             metadata?: import('../metadata/types.js').MetadataReport|null,
- *             jev?: { decision: string, pMalicious?: number }|null,
+ *             jev?: { decision: string, pMalicious?: number, advisory?: boolean }|null,
  *             stageErrors?: Array<{ stage: string, error: string }> }> }} input
  * @returns {{ outcome: 'PASS'|'BLOCKED'|'REVIEW'|'FAILED', reasons: Array<{ outcome: string, stage: string, package: string|null, why: string }> }}
  */
@@ -100,10 +131,11 @@ export function combineOutcome({ installError, traced, projectVerdict, packages 
     if (cmpHigh.length) add('REVIEW', 'compare', id(p), `claims vs behavior: ${cmpHigh.join(', ')}`);
     const metaHigh = [...new Set((p.metadata?.findings ?? []).filter((f) => f.severity === 'HIGH').map((f) => f.rule))];
     if (metaHigh.length) add('REVIEW', 'metadata', id(p), `manifest: ${metaHigh.join(', ')}`);
-    // ---- stage 8b Jev (optional until it is wired in) ----
+    // ---- stage 8b Jev: only a trained one decides (see the header) ----
     const pj = Number.isFinite(p.jev?.pMalicious) ? ` (p=${p.jev.pMalicious.toFixed(3)})` : '';
-    if (p.jev?.decision === 'BLOCK') add('BLOCKED', 'jev', id(p), `Jev BLOCK${pj}`);
-    else if (p.jev?.decision === 'MANUAL_REVIEW') add('REVIEW', 'jev', id(p), `Jev MANUAL_REVIEW${pj}`);
+    const jevDecides = p.jev?.advisory === false;
+    if (jevDecides && p.jev.decision === 'BLOCK') add('BLOCKED', 'jev', id(p), `Jev BLOCK${pj}`);
+    else if (jevDecides && p.jev.decision === 'MANUAL_REVIEW') add('REVIEW', 'jev', id(p), `Jev MANUAL_REVIEW${pj}`);
   }
 
   const outcome = reasons.reduce((o, r) => (OUTCOME_RANK[r.outcome] > OUTCOME_RANK[o] ? r.outcome : o), 'PASS');

@@ -107,11 +107,14 @@ test('a clean project: every installed package is listed, direct ones are exerci
     assert.ok(p.metadata, `${p.name}: metadata`);
     assert.equal(p.claims.extractor, 'static');
     assert.ok(Array.isArray(p.comparison.findings), `${p.name}: compare ran`);
-    assert.equal(p.jev, null, 'Jev is not wired in yet; the slot is there');
+    assert.equal(p.jev.advisory, true, `${p.name}: placeholder weights, so Jev is advisory`);
+    assert.equal(p.jev.rules.verdict, 'SAFE');
+    assert.equal(p.jev.model.id, 'jev-lr-placeholder-v1');
     assert.deepEqual(p.stageErrors, []);
   }
   assert.equal(r.install.packages, 4);
   assert.deepEqual(r.install.verdict.verdict, 'SAFE');
+  assert.equal(typeof r.timings.jev, 'number');
 });
 
 test('it writes evidence.json, verdict.json and report.json into the scratch directory, and the report is plain JSON', async () => {
@@ -303,7 +306,7 @@ test('a stage that throws for one package is FAILED for that package; the others
 test('progress: one line per stage, in order; onRun hears every exercise run with its package', async () => {
   const lines = [], runs = [];
   await run(project({ deps: ['a'], packages: { a: man('a'), b: man('b') } }), { progress: (l) => lines.push(l), onRun: (p, r) => runs.push(`${p.name}:${r.kind}`) });
-  const order = [/stage 1/, /stage 2/, /stage 3/, /stage 4/, /stage 7/];
+  const order = [/stage 1/, /stage 2/, /stage 3/, /stage 4/, /stage 7/, /stage 8b/];
   let at = -1;
   for (const re of order) { const i = lines.findIndex((l, j) => j > at && re.test(l)); assert.ok(i > at, `${re} after ${at}: ${lines.join(' | ')}`); at = i; }
   assert.deepEqual(runs, ['a:load', 'a:api']);
@@ -413,4 +416,97 @@ test('model cost is accounted: every claims call and the program call are listed
   assert.equal(none.llm.usd, 0);
   assert.equal(none.llm.ledgerUsd, 0);
   assert.deepEqual(none.llm.calls, []);
+});
+
+// ---- stage 8b Jev ---------------------------------------------------------------------------------------------------
+/** A Jev stand-in that records what it was handed and answers as told. */
+const spyJev = (answer = {}) => {
+  const seen = [];
+  const jevJudge = (inputs) => { seen.push(inputs); return { label: 'SAFE', pMalicious: 0.01, confidence: 0.99, decision: 'ALLOW', advisory: true, explanation: [], rules: inputs.rulesVerdict, model: { id: 'spy', trainedOn: 'x', samples: 0 }, notes: [], ...answer }; };
+  return { seen, jevJudge };
+};
+const hasNet = (ev) => ev.network.length > 0;
+
+test('Jev is handed the package\'s own evidence, stage results and the DECISIVE rules verdict, and reads the worst exercise run', async () => {
+  const spy = spyJev();
+  const inst = project({ deps: ['a'], packages: { a: man('a'), c: man('c') } });
+  const sb = fakeSandbox((c) => (!c.load ? TRACE_CONNECT : TRACE_OK));
+  const r = await run(inst, { sandbox: sb, deps: { installPackage: async () => inst, jevJudge: spy.jevJudge } });
+  assert.equal(spy.seen.length, 2, 'once per installed package');
+  const a = spy.seen[0], pa = pkgOf(r, 'a');
+  assert.equal(a.installEvidence.source, 'install');
+  assert.equal(a.exerciseEvidence.source, 'exercise');
+  assert.ok(hasNet(a.exerciseEvidence), 'the API run (SUSPICIOUS: a connect) is the worst, not the quiet load run');
+  assert.equal(a.rulesVerdict.verdict, 'SAFE', 'an API run\'s SUSPICIOUS is not decisive, so it is not in the baseline');
+  assert.deepEqual(a.metadata, pa.metadata);
+  assert.deepEqual(a.claims, pa.claims);
+  assert.deepEqual(a.comparison, pa.comparison);
+  assert.deepEqual(pa.jev.rules, a.rulesVerdict, 'the result carries the verdict Jev was given');
+  const c = spy.seen[1];
+  assert.equal(c.exerciseEvidence, undefined, 'a transitive package was not exercised: Jev is told by the missing slot, not by an empty run');
+  assert.equal(c.rulesVerdict.verdict, 'SAFE');
+});
+
+test('a MALICIOUS API run is in the baseline Jev gets, and its evidence is the one Jev reads', async () => {
+  const spy = spyJev();
+  const inst = project({ deps: ['a'], packages: { a: man('a') } });
+  const sb = fakeSandbox((c) => (!c.load ? TRACE_ATTACK : TRACE_OK));
+  const r = await run(inst, { sandbox: sb, deps: { installPackage: async () => inst, jevJudge: spy.jevJudge } });
+  assert.equal(r.outcome, 'BLOCKED');
+  assert.equal(spy.seen[0].rulesVerdict.verdict, 'MALICIOUS');
+  assert.ok(hasNet(spy.seen[0].exerciseEvidence));
+});
+
+test('--fast: Jev still judges the install, with no exercise evidence', async () => {
+  const spy = spyJev();
+  const inst = project({ deps: ['a'], packages: { a: man('a') } });
+  const r = await run(inst, { fast: true, deps: { installPackage: async () => inst, jevJudge: spy.jevJudge } });
+  assert.equal(spy.seen.length, 1);
+  assert.equal(spy.seen[0].exerciseEvidence, undefined);
+  assert.equal(pkgOf(r, 'a').jev.model.id, 'spy');
+});
+
+test('an ADVISORY Jev BLOCK does not change the outcome; a trained one does, blamed on the jev stage', async () => {
+  const inst = project({ deps: ['a'], packages: { a: man('a') } });
+  const go = (advisory) => run(inst, { deps: { installPackage: async () => inst, jevJudge: spyJev({ decision: 'BLOCK', pMalicious: 0.99, advisory }).jevJudge } });
+  const adv = await go(true);
+  assert.equal(adv.outcome, 'PASS');
+  assert.equal(pkgOf(adv, 'a').jev.decision, 'BLOCK', 'but it is in the report');
+  const trained = await go(false);
+  assert.equal(trained.outcome, 'BLOCKED');
+  assert.deepEqual(trained.reasons.map((x) => [x.stage, x.package]), [['jev', 'a@1.0.0']]);
+});
+
+test('a Jev that throws for one package is FAILED for that package, never a clean PASS; the others keep their result', async () => {
+  const inst = project({ deps: ['a', 'b'], packages: { a: man('a'), b: man('b') } });
+  const ok = spyJev();
+  const jevJudge = (inputs) => { if (inputs.metadata?.package?.name === 'a' || /\ba@/.test(JSON.stringify(inputs.comparison?.package ?? ''))) throw new Error('jev boom'); return ok.jevJudge(inputs); };
+  const r = await run(inst, { deps: { installPackage: async () => inst, jevJudge } });
+  assert.equal(r.outcome, 'FAILED');
+  assert.deepEqual(r.reasons.map((x) => [x.stage, x.package]), [['jev', 'a@1.0.0']]);
+  assert.match(r.reasons[0].why, /jev boom/);
+  assert.equal(pkgOf(r, 'a').jev, null);
+  assert.equal(pkgOf(r, 'b').jev.model.id, 'spy');
+  assert.ok(r.notes.some((x) => /Jev failed for a@1\.0\.0.*jev boom/.test(x)), r.notes.join('|'));
+  assert.deepEqual(pkgOf(r, 'a').stageErrors, [{ stage: 'jev', error: 'jev boom' }]);
+});
+
+test('Jev is in report.json, and the report with the real (placeholder) Jev survives a JSON round trip', async () => {
+  const inst = project({ deps: ['a'], packages: { a: man('a') } });
+  const r = await run(inst, { deps: { installPackage: async () => inst } });
+  const onDisk = JSON.parse(readFileSync(join(r.workDir, 'report.json'), 'utf8'));
+  assert.deepEqual(onDisk.packages[0].jev, r.packages[0].jev);
+  assert.equal(onDisk.packages[0].jev.advisory, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
+});
+
+test('Jev reads each package\'s OWN install evidence: a hostile sibling\'s script is not in a clean package\'s input', async () => {
+  const spy = spyJev();
+  const inst = project({ deps: ['a'], packages: { a: man('a'), 'evil-dep': man('evil-dep') }, scriptsRun: [{ pid: 20, package: 'evil-dep', event: 'postinstall' }], traceText: INSTALL_ATTACK(20) });
+  await run(inst, { deps: { installPackage: async () => inst, jevJudge: spy.jevJudge } });
+  const [a, evil] = spy.seen;
+  assert.equal(a.installEvidence.processes.length, 0, 'the clean package has no install processes');
+  assert.equal(a.rulesVerdict.verdict, 'SAFE');
+  assert.ok(evil.installEvidence.processes.length > 0, 'the hostile one has its own');
+  assert.equal(evil.rulesVerdict.verdict, 'MALICIOUS');
 });

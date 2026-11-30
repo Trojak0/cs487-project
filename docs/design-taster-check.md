@@ -42,7 +42,7 @@ TASTER installs the project's **entire dependency tree** inside the MXC sandbox 
 3. **Every run is its own record** (`RunRecord`: kind, generator, environment, verdict, outcome). Nothing reads a merged exercise verdict, so a clean template run can never average away a malicious model run.
 4. **A run that did not finish cleanly is FAILED**, load and API alike, and a timeout is named even beside a SUSPICIOUS run. No evidence is not evidence of safety.
 5. **Blame per package** by exact `lifecycle:<name>:` prefix matched against the folder name and the manifest name; `lifecycle:unknown` stays project-wide.
-6. **Jev is stubbed** (`jev: null`; `combineOutcome` already honors a Jev decision) and is wired in the next piece.
+6. **Jev runs per package and is advisory** (see `docs/design-jev.md`): its result is in the report, the table and `--json`, and `combineOutcome` ignores it until its weights are trained on real labeled runs.
 7. **Strict arguments.** `--json --no-llm --fast --deep --env-variants -v`; an unknown option is an error, never a directory, because the silent readings are the dangerous ones (a typo of `--no-llm` that leaves the model on sends package text to an API). The model is ON by default when a key exists, and the first line says so.
 8. **`-v` is detail, not a different check:** live lines while it runs, then every run and the model's program (labelled as the model's, capped, full text in `report.json`). It never changes the outcome, the exit code or `--json`.
 
