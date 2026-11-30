@@ -155,3 +155,40 @@ test('guards: process.abort at require time is logged too (it would kill the run
   assert.equal(status, 0);
   assert.deepEqual(summary.exitCalls, ['abort']);
 });
+
+// ---- the template program against the harmless fixtures that never touch the network -------------------
+// (require-time-pkg and api-time-pkg connect to a reserved address; they are exercised only in the sandbox.)
+import { cpSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+function runOnFixture(fixture, name) {
+  const dir = mkdtempSync(join(tmpdir(), 'taster-fx-'));
+  cpSync(fileURLToPath(new URL(`./fixtures/${fixture}`, import.meta.url)), join(dir, 'node_modules', name), { recursive: true });
+  writeFileSync(join(dir, 'prog.cjs'), buildTemplateProgram(name));
+  const home = mkdtempSync(join(tmpdir(), 'taster-fxhome-'));
+  const r = spawnSync(process.execPath, ['prog.cjs'], { cwd: dir, encoding: 'utf8', timeout: 30_000, env: { PATH: process.env.PATH, HOME: home } });
+  const line = r.stdout.split('\n').find((l) => l.startsWith(SUMMARY_MARKER));
+  return { status: r.status, summary: line ? JSON.parse(line.slice(SUMMARY_MARKER.length)) : null };
+}
+
+test('fixture benign-lib-pkg: every export shape is walked and the run ends cleanly', () => {
+  const { status, summary } = runOnFixture('benign-lib-pkg', 'taster-benign-lib-pkg');
+  assert.equal(status, 0);
+  assert.equal(summary.load.how, 'require');
+  for (const want of ['<module>.sum', '<module>.string.pad.left', '<module>.Counter', '<module>.Counter().inc', '<module>.later', '<module>.pi'])
+    assert.ok(summary.paths.includes(want), `${want} in ${summary.paths}`);
+  assert.deepEqual(summary.exitCalls, []);
+});
+
+test('fixture esm-only-pkg: require() cannot load it, the import() fallback does', () => {
+  const { summary } = runOnFixture('esm-only-pkg', 'taster-esm-only-pkg');
+  // Node 24 (the project's version) refuses require() of a top-level-await module; older Node does too.
+  assert.equal(summary.load.how, 'import');
+  assert.ok(summary.paths.includes('<module>.lookup'));
+});
+
+test('fixture exit-early-pkg: its process.exit(0) is logged, not obeyed (the deferred read is checked traced, on the VM)', () => {
+  const { status, summary } = runOnFixture('exit-early-pkg', 'taster-exit-early-pkg');
+  assert.equal(status, 0);
+  assert.deepEqual(summary.exitCalls, [0]);
+});

@@ -15,6 +15,7 @@
     "demo:install": "node src/install/demo.js",
     "demo:hostile": "node src/install/demo.js --fixture=hostile-pkg",
     "demo:dep-hostile": "node src/install/demo.js --fixture=dep-hostile-top",
+    "demo:exercise": "node src/exercise/demo.js",
     "demo:check": "node src/cli/taster.js check examples/mandelbrot",
     "demo:check-hostile": "node src/cli/demo-hostile-project.js",
     "probe:ptrace": "node src/sandbox/ptrace-probe.js",
