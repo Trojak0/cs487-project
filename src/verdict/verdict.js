@@ -88,10 +88,28 @@ function listening(ev) {
   return groupByOrigin(hits).map(([origin, ns]) => finding('LISTEN', 'MEDIUM', origin, 'Opened a listening socket', ns.map(netRef)));
 }
 
+// RT-9: programs that only run another program. The trace names a process by its executable, so `sudo curl ...`
+// was `sudo` and the curl behind it fired no rule (found on a real malicious sample: `sudo /usr/bin/curl --data ...`;
+// sudo ran and refused, so the curl itself never started). For these we also look at the arguments. We do NOT parse
+// each wrapper's options (`sudo -u root`, `timeout 5`, `nice -n 10`): any argument whose file name is a tool in the
+// rule's list counts, so `sudo echo curl` is a false alarm we accept. The fixed list keeps `node script.js curl`
+// out: node runs scripts, it does not run its arguments.
+export const WRAPPERS = new Set(['sudo', 'doas', 'env', 'nohup', 'nice', 'ionice', 'timeout', 'stdbuf', 'setsid']);
+
+/** The tool of `names` this process runs, and the wrapper it ran it through (if any); null when none. */
+function toolOf(p, names) {
+  const t = toolName(p);
+  if (names.has(t)) return { tool: t };
+  if (!WRAPPERS.has(t)) return null;
+  const inner = (p.argv ?? []).slice(1).map((a) => basename(String(a))).find((a) => names.has(a));
+  return inner ? { tool: inner, via: t } : null;
+}
+
 function spawnTools(ev, rule, severity, names, what) {
-  const hits = ev.processes.filter((p) => isScript(p.origin) && names.has(toolName(p)));
-  return groupByOrigin(hits).map(([origin, ps]) =>
-    finding(rule, severity, origin, `${what}: ${list(unique(ps.map(toolName)))}`, ps.map(procRef)));
+  const hits = ev.processes.filter((p) => isScript(p.origin)).map((p) => ({ p, t: toolOf(p, names) })).filter((x) => x.t);
+  return groupByOrigin(hits.map((x) => ({ ...x.p, __t: x.t }))).map(([origin, ps]) =>
+    finding(rule, severity, origin, `${what}: ${list(unique(ps.map((q) => (q.__t.via ? `${q.__t.tool} (via ${q.__t.via})` : q.__t.tool))))}`,
+      ps.map(({ __t, ...q }) => procRef(q))));
 }
 
 function writeOutside(ev) {
