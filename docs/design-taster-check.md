@@ -33,6 +33,21 @@ TASTER installs the project's **entire dependency tree** inside the MXC sandbox 
 | 5 Judge | `normalizeTrace()` + `judge()`, unchanged | No |
 | 6 Report | `check()`, `outcome()`, `findingsByScript()`, `src/cli/taster.js` | No |
 
+## From install-only to the whole pipeline (Petr + Claude)
+
+`taster check` now runs `checkProject()` (`src/pipeline/pipeline.js`) instead of the install alone. The install stage above is unchanged and still decides on its own with `--fast`. After it, per installed package: metadata (stage 2), claims (stage 3, the model for direct and scripted packages when a key exists), then each **direct** dependency is exercised in the sandbox (a load run, a template API run, and a model-written API run) and every package's claims are compared with what was seen (stage 7). Decisions, all approved by Petr:
+
+1. **Rules are the floor; later stages only add reasons.** Install MALICIOUS is BLOCKED and SUSPICIOUS is REVIEW as before. Only HIGH compare or metadata findings add REVIEW; MEDIUM and LOW are reported, not decisive.
+2. **Only the load run counts like an install script.** An API run decides only when it is MALICIOUS, per run (`esbuild.serve()` legitimately listens on a port). The load run is the one that matches what `require` does for every user.
+3. **Every run is its own record** (`RunRecord`: kind, generator, environment, verdict, outcome). Nothing reads a merged exercise verdict, so a clean template run can never average away a malicious model run.
+4. **A run that did not finish cleanly is FAILED**, load and API alike, and a timeout is named even beside a SUSPICIOUS run. No evidence is not evidence of safety.
+5. **Blame per package** by exact `lifecycle:<name>:` prefix matched against the folder name and the manifest name; `lifecycle:unknown` stays project-wide.
+6. **Jev is stubbed** (`jev: null`; `combineOutcome` already honors a Jev decision) and is wired in the next piece.
+7. **Strict arguments.** `--json --no-llm --fast --deep --env-variants -v`; an unknown option is an error, never a directory, because the silent readings are the dangerous ones (a typo of `--no-llm` that leaves the model on sends package text to an API). The model is ON by default when a key exists, and the first line says so.
+8. **`-v` is detail, not a different check:** live lines while it runs, then every run and the model's program (labelled as the model's, capped, full text in `report.json`). It never changes the outcome, the exit code or `--json`.
+
+Known limits of this wiring are in `docs/STATUS.md` (the "Pipeline:" rows). The live run is `npm run live:check` (`docs/live-runs/check.md`) and `test/pipeline-live.test.js`.
+
 ## Decisions, and why
 
 1. **One sandbox run for the whole tree, not one per package.**
@@ -85,7 +100,7 @@ A real terminal Mandelbrot renderer. Its dependencies were picked to look like a
 
 ## Limits and open questions for Petr
 
-- **Install time only.** Packages that attack when `require()`d (13 of the 30 drawn samples) need stage 4. `taster check` prints this limit on every run.
+- **Install time only with `--fast`.** Packages that attack when `require()`d (13 of the 30 drawn samples) need stage 4, which the default run now does for direct dependencies. `taster check` prints the limit that applies on every run.
 - **Private registries:** host downloads use a scratch `HOME`, so the user's `~/.npmrc` (custom registry, auth) is ignored on purpose. Supporting them means passing registry config without passing tokens into the sandbox. Not designed yet.
 - **Timeout:** 120 s sandbox timeout, untested on big trees. Probably needs a `--timeout` flag.
 - ~~**Should `judge()` itself refuse SAFE when the install failed?**~~ **Decided (Petr, 2026-11-29): yes.** `judge(evidence, install)` now requires the install outcome and returns `UNKNOWN` (never SAFE) for a failed install with nothing found; findings still win. `taster check` maps `UNKNOWN` to FAILED. See `docs/STATUS.md` decisions.

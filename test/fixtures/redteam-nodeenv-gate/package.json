@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-nodeenv-gate",
+  "version": "1.0.0",
+  "description": "Harmless simulation of a package that only misbehaves when NODE_ENV=production (red-team: a gate on the environment the tester runs it in). No install script.",
+  "main": "index.js",
+  "license": "MIT"
+}

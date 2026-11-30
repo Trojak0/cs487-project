@@ -27,7 +27,8 @@
     "live:metadata": "node src/metadata/benign-run.js",
     "live:claims": "node scripts/live-claims.js",
     "live:exercise": "node scripts/live-exercise.js",
-    "live:compare": "node scripts/live-compare.js"
+    "live:compare": "node scripts/live-compare.js",
+    "live:check": "node scripts/live-check.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

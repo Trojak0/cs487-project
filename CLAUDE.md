@@ -26,6 +26,8 @@ Stage numbers match the proposal. Status of each is in `docs/STATUS.md`. The con
 | `Claims` | `src/claims/types.js` | `extractClaims()` in `src/claims/claims.js` (stage 3; consumed by stage 7) |
 | `Comparison` | `src/compare/types.js` | `compareClaims()` in `src/compare/compare.js` (stage 7; claims against the install and exercise Evidence) |
 
+The pipeline between them is `checkProject()` (`src/pipeline/pipeline.js`), which produces the `report.json` the CLI prints; `combineOutcome()` (`src/pipeline/outcome.js`) is the one place stage results become PASS/REVIEW/FAILED/BLOCKED. Each exercise run is a `RunRecord` (`src/exercise/types.js`).
+
 `InstallRequest.source` has three kinds: `tarball` (one package: demos, dataset samples), `project` (a whole project's tree, used by `taster check`; see `docs/design-taster-check.md`) and `registry` (not built: needs the egress proxy).
 
 Later stages read these and nothing else. **If you change a field in a contract, tell the other person** (and update the typedef; `test/contract.test.js` fails if the code and the typedef disagree).
@@ -97,6 +99,7 @@ npm run demo:install      # harmless package: expect verdict SAFE
 npm run demo:hostile      # simulated malicious package: expect MALICIOUS
 npm run demo:dep-hostile  # clean package, hostile dependency: expect MALICIOUS
 npm run demo:exercise      # require-time attack: install SAFE, exercise run MALICIOUS (also --fixture=api-time-pkg, benign-lib-pkg)
+npm run live:check         # the whole pipeline through the real CLI on six cases, predictions checked (VM, no API key; --with-model adds one model run); writes docs/live-runs/check.md
 npm run live:compare       # stage 7 on real traces, claims from the static extractor or hand-written cover stories, predictions checked (VM, no API key); writes docs/live-runs/compare.md
 npm run live:exercise      # the whole stage 4 with the real model on six fixtures (needs the VM and an API key in .env); writes docs/live-runs/exercise.md
 npm run bench:trace       # tracing overhead
@@ -104,7 +107,7 @@ npm run eval:select       # redraw the malicious sample list (needs a dataset cl
 npm run eval:fetch        # turn the drawn samples into tarballs (extract + pack only, never installs)
 ```
 
-The user-facing command is `taster check` (`src/cli/taster.js`; `npm link` once to put it on PATH): run it in a project before `npm i`. It installs the whole tree offline in the sandbox and exits 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED. A check that could not run is FAILED, never PASS. Design and reasoning: `docs/design-taster-check.md`. Screenshots of a run on a fresh Ubuntu 24.04: `demo-files/`.
+The user-facing command is `taster check` (`src/cli/taster.js`; `npm link` once to put it on PATH): run it in a project before `npm i`. It installs the whole tree offline in the sandbox, then runs every later stage on it (metadata, claims, exercising each direct dependency, comparing claims with behavior; flags `--json --no-llm --fast --deep --env-variants -v`, see `README.md`), and exits 0 PASS, 1 BLOCKED, 2 REVIEW, 3 FAILED. A check that could not run is FAILED, never PASS. Design and reasoning: `docs/design-taster-check.md`. Screenshots of a run on a fresh Ubuntu 24.04: `demo-files/`.
 
 ```
 npm run demo:check          # examples/mandelbrot (real dependencies, esbuild's postinstall): PASS
