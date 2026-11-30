@@ -104,8 +104,8 @@ ax, aw = 0.4, 2.9
 cmd = rect(ax, y1, aw, 0.55, C['cmd'], radius=0.08)
 text(ax, y1, aw, 0.55, [[R('taster check', 17, C['ink'], True, True)]], shape=cmd, anchor='middle', align='center')
 rect(ax, 2.0, aw, y1b - 2.0, None, C['sand'], True, 0.12)
-label(ax, 2.03, aw, 'SANDBOX', C['sand'])
-node(ax + 0.15, 2.4, aw - 0.3, y1b - 2.55, '1  INSTALL', 'npm install with install scripts on, recorded', 'trace/strace.log')
+label(ax, 2.03, aw, 'SANDBOX · traced (stage 5)', C['sand'])
+node(ax + 0.15, 2.4, aw - 0.3, y1b - 2.55, '1  INSTALL', 'npm install with install scripts on')
 path([(ax + aw / 2, y1 + 0.55), (ax + aw / 2, 2.0)])
 
 bx, bw = 3.75, 3.85
@@ -124,45 +124,48 @@ for yy in by: line(busx, yy + bh / 2, bx, yy + bh / 2)
 
 cx, cw = 7.95, W - 0.4 - 7.95
 rect(cx, y1, cw, y1b - y1, None, C['sand'], True, 0.12)
-label(cx, y1 + 0.03, cw, 'SANDBOX  ·  run the package 3 ways', C['sand'])
+label(cx, y1 + 0.03, cw, 'SANDBOX · traced (stage 5) · run the package 3 ways', C['sand'])
 rh = 0.54
 runs = [('①  Load it', 'require() and wait'), ('②  Call everything', 'every function, simple inputs'), ("③  Claude's program", 'uses it like a real app')]
 for i, (t, d) in enumerate(runs):
     yy = y1 + 0.42 + i * (rh + 0.08)
     shp = rect(cx + 0.15, yy, cw - 0.3, rh, C['box'])
     text(cx + 0.15, yy, cw - 0.3, rh, [[R(t, 15, C['yellow'], True), R('   ' + d, BODY, C['text'])]], shape=shp, anchor='middle')
-text(cx + 0.15, y1 + 0.42 + 3 * (rh + 0.08) - 0.06, cw - 0.3, 0.34, [[F('trace/exercise-N.log')]], pad=0.1)
+# (the log file is named on the arrow below)
 line(bx + bw, by[2] + bh / 2, cx, by[2] + bh / 2)
 
 # ---- row 2 -------------------------------------------------------------------------------------------------------
-y2, h2 = 4.3, 1.55
-bus = 4.07
-cols = 5; gx = 0.3; colw = (W - 0.8 - gx * (cols - 1)) / cols
+# No separate TRACE box: strace records DURING the sandbox runs above, so each sandbox hands its log file
+# straight to NORMALIZE, and the arrows are labelled with the file they carry.
+y2, h2 = 4.45, 1.5
+bus = 4.22
+cols = 4; gx = 0.3; colw = (W - 0.8 - gx * (cols - 1)) / cols
 xs = [0.4 + i * (colw + gx) for i in range(cols)]
-line(ax + aw / 2, y1b, ax + aw / 2, y2)
+nxc = xs[0] + colw / 2
+line(nxc, y1b, nxc, y2)
 line(cx + cw / 2, y1b, cx + cw / 2, bus, arrow=False)
-line(cx + cw / 2, bus, ax + aw / 2, bus, arrow=False)
-node(xs[0], y2, colw, h2, '5  TRACE', 'every file, network and program call', '*.log')
-node(xs[1], y2, colw, h2, '6  NORMALIZE', 'raw log → facts, with who did each', 'evidence.json')
+line(cx + cw / 2, bus, nxc, bus, arrow=False)
+text(nxc + 0.05, y1b + 0.0, 2.2, 0.3, [[F('trace/strace.log')]], pad=0.04)
+text(cx + cw / 2 + 0.05, y1b - 0.02, 2.6, 0.3, [[F('trace/exercise-N.log')]], pad=0.04)
+node(xs[0], y2, colw, h2, '6  NORMALIZE', 'strace logs → facts: files, network, programs, and who did each', 'evidence.json')
 hh = (h2 - 0.12) / 2
-node(xs[2], y2, colw, hh, '7  COMPARE', 'said vs. did')
-node(xs[2], y2 + hh + 0.12, colw, hh, '8a  RULES', 'fixed rules → verdict')
-node(xs[3], y2, colw, h2, '8b  JEV', 'learned second opinion; cannot overrule the rules', 'weights.json')
-node(xs[4], y2, colw, h2, 'COMBINE', 'the worst result wins', 'report.json')
+node(xs[1], y2, colw, hh, '7  COMPARE', 'said vs. did')
+node(xs[1], y2 + hh + 0.12, colw, hh, '8a  RULES', 'fixed rules → verdict')
+node(xs[2], y2, colw, h2, '8b  JEV', 'learned second opinion; cannot overrule the rules', 'weights.json')
+node(xs[3], y2, colw, h2, 'COMBINE', 'the worst result wins', 'report.json')
 mid = y2 + h2 / 2
-line(xs[0] + colw, mid, xs[1], mid)
-fx = xs[1] + colw + gx / 2
-line(xs[1] + colw, mid, fx, mid, arrow=False)
+fx = xs[0] + colw + gx / 2
+line(xs[0] + colw, mid, fx, mid, arrow=False)
 line(fx, y2 + hh / 2, fx, y2 + hh + 0.12 + hh / 2, arrow=False)
-line(fx, y2 + hh / 2, xs[2], y2 + hh / 2)
-line(fx, y2 + hh + 0.12 + hh / 2, xs[2], y2 + hh + 0.12 + hh / 2)
-line(xs[2] + colw, y2 + hh / 2, xs[3], y2 + hh / 2)
-line(xs[2] + colw, y2 + hh + 0.12 + hh / 2, xs[3], y2 + hh + 0.12 + hh / 2)
-line(xs[3] + colw, mid, xs[4], mid)
+line(fx, y2 + hh / 2, xs[1], y2 + hh / 2)
+line(fx, y2 + hh + 0.12 + hh / 2, xs[1], y2 + hh + 0.12 + hh / 2)
+line(xs[1] + colw, y2 + hh / 2, xs[2], y2 + hh / 2)
+line(xs[1] + colw, y2 + hh + 0.12 + hh / 2, xs[2], y2 + hh + 0.12 + hh / 2)
+line(xs[2] + colw, mid, xs[3], mid)
 
 # ---- outcomes ----------------------------------------------------------------------------------------------------
 oy, oh = 6.3, 0.85
-path([(xs[4] + colw / 2, y2 + h2), (xs[4] + colw / 2, 6.1), (W / 2, 6.1), (W / 2, oy)])
+path([(xs[3] + colw / 2, y2 + h2), (xs[3] + colw / 2, 6.1), (W / 2, 6.1), (W / 2, oy)])
 outs = [('PASS', '0', 'safe to install', C['pass_'], C['ink']), ('BLOCKED', '1', 'malicious: do not install', C['block'], C['ink']),
         ('REVIEW', '2', 'a person should look', C['review'], C['ink']), ('FAILED', '3', "check couldn't finish", C['fail'], C['text'])]
 ow = (W - 0.8 - 0.2 * 3) / 4
@@ -184,7 +187,7 @@ Before the sandbox (host, src/install/project.js): npm install --package-lock-on
 
 4 EXERCISE (src/exercise/): direct dependencies only. Claude writes a test program from the README (llm-generator.js); a lint rejects it if it uses net, http, fs, child_process or eval. Three sandbox runs, one after another: (1) load: require() only, judged like an install script; (2) template.js calls every export; (3) Claude's program. Each program is saved as install/.taster-exercise-N.cjs and recorded to trace/exercise-N.log. Steps 3 and 4 run at the same time.
 
-5 TRACE: strace lines such as openat(".../.ssh/id_rsa") = -1 ENOENT and connect(192.0.2.1:443) = -1 ENETUNREACH.
+5 TRACE (no box of its own: strace records during stage 1 and each stage 4 run, so the sandbox boxes say 'traced'): strace lines such as openat(".../.ssh/id_rsa") = -1 ENOENT and connect(192.0.2.1:443) = -1 ENETUNREACH.
 
 6 NORMALIZE (src/trace/normalize.js): keeps file, network, DNS and process events, tags credential paths (~/.ssh, ~/.aws, ~/.npmrc), and labels the origin: lifecycle:<pkg>:postinstall or exercise:<pkg>. Install Evidence -> evidence.json.
 
