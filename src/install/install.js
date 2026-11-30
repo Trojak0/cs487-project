@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { getPlatformSupport, run } from '@microsoft/mxc-sdk/v1';
 import { mergeTraceFiles } from '../trace/merge.js';
+import { readRegularFile } from '../trace/safe-read.js';
 import { hostNpm, prepareProject } from './project.js';
 import { buildScriptShellWrapper, buildStraceCommand } from '../trace/strace.js';
 
@@ -26,7 +27,8 @@ const MAX_OUTPUT_BYTES = 64 * 1024;
 /** @typedef {import('./types.js').InstallResult} InstallResult */
 
 const truncate = (s) => (s.length > MAX_OUTPUT_BYTES ? s.slice(0, MAX_OUTPUT_BYTES) + '\n[truncated]' : s);
-const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+// RT-10: every use is after the install ran, in a tree the scripts could write to: no symlinks, no FIFOs.
+const readJson = (path) => JSON.parse(readRegularFile(path, { maxBytes: 5_000_000 }));
 
 /** Walk node_modules (including @scoped dirs) and list every package npm put on disk. */
 function listInstalledPackages(installDir) {

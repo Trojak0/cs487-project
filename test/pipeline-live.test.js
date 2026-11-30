@@ -3,7 +3,7 @@
 // fakes in pipeline-*.test.js and cli-*.test.js; this proves they fit together.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
@@ -110,4 +110,21 @@ test('live: `sudo /usr/bin/curl` in a postinstall is a downloader finding that n
   assert.ok(f, `no SPAWN_DOWNLOADER among: ${out.verdict.findings.map((x) => x.rule).join(', ')}`);
   assert.match(f.summary, /curl \(via sudo\)/);
   assert.equal(out.outcome, 'REVIEW', JSON.stringify(out.reasons));
+});
+
+// RT-10 (red-team, attack on the host): a package plants symlinks in the trace directory. Before the fix the host
+// followed them: it overwrote the target with trace lines and read a symlinked log as trace.
+test('live: symlinks planted in the trace directory do not make the host touch the file they point at, and are TRACE_TAMPERED', opts, () => {
+  const victim = '/tmp/taster-rt10-victim.txt';
+  const original = 'rt10 original host content\n';
+  writeFileSync(victim, original);
+  try {
+    const { out } = check(projectWith('redteam-trace-symlink'), '--fast');
+    assert.equal(readFileSync(victim, 'utf8'), original, 'the host wrote through a symlink the package planted');
+    assert.ok(out.verdict.findings.some((f) => f.rule === 'TRACE_TAMPERED' && /not a regular file/.test(f.summary)),
+      `no TRACE_TAMPERED among: ${out.verdict.findings.map((x) => x.rule).join(', ')}`);
+    assert.equal(out.outcome, 'BLOCKED', JSON.stringify(out.reasons));
+  } finally {
+    rmSync(victim, { force: true });
+  }
 });

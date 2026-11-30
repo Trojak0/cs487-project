@@ -1,0 +1,10 @@
+{
+  "name": "taster-redteam-trace-symlink",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Left-pad strings.",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  }
+}

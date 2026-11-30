@@ -1,8 +1,9 @@
 // Scripts-only tracing produces one strace log per lifecycle script (script.<pid>.log), plus a small
 // sidecar (script.<pid>.meta) naming the package and lifecycle event npm was running.
 // Merge the logs into the single chronological log the normalizer expects, and report which scripts ran.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readRegularFile } from './safe-read.js';
 
 const timeKey = (line) => /^\d+\s+(\d{2}:\d{2}:\d{2}\.\d+)/.exec(line)?.[1] ?? '';
 const firstPid = (lines) => {
@@ -19,9 +20,11 @@ const clean = (s) => s.replace(/[\u0000-\u001f\u007f]/g, '?').slice(0, 200);
  * disappear into the npm baseline.
  */
 function readMeta(dir, logPid) {
-  const file = join(dir, `script.${logPid}.meta`);
-  if (!existsSync(file)) return null;
-  const parts = readFileSync(file, 'utf8').split('\n')[0].split('\t');
+  // A sidecar that is a symlink, a FIFO or too large is treated as missing (RT-10): the script stays unidentified,
+  // which is judged as lifecycle:unknown, never read through a link to a host file.
+  let text;
+  try { text = readRegularFile(join(dir, `script.${logPid}.meta`), { maxBytes: 64 * 1024 }); } catch { return null; }
+  const parts = text.split('\n')[0].split('\t');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   return { package: clean(parts[0]), event: clean(parts[1]) };
 }
@@ -39,7 +42,11 @@ export function mergeTraceFiles(dir, outFile) {
   const lines = [];
   const scripts = [];
   for (const f of files) {
-    const own = readFileSync(join(dir, f), 'utf8').split('\n').filter(Boolean);
+    // RT-10: a log that is a symlink, a FIFO or a device contributes nothing here; checkTraceIntegrity() reports it
+    // as TRACE_TAMPERED, so it is a finding and not silence.
+    let text = '';
+    try { text = readRegularFile(join(dir, f)); } catch (e) { if (e.code !== 'ETASTER_REFUSED' && e.code !== 'ENOENT') throw e; }
+    const own = text.split('\n').filter(Boolean);
     const pid = firstPid(own);
     if (pid !== null) {
       const meta = readMeta(dir, /^script\.(\d+)\.log$/.exec(f)[1]);
@@ -50,7 +57,12 @@ export function mergeTraceFiles(dir, outFile) {
   // Timestamps are fixed-width, so string order is time order. Array.prototype.sort is stable,
   // which keeps lines with equal timestamps in their original order.
   lines.sort((a, b) => (timeKey(a) < timeKey(b) ? -1 : timeKey(a) > timeKey(b) ? 1 : 0));
-  writeFileSync(outFile, lines.length ? `${lines.join('\n')}\n` : '');
+  // RT-10: outFile sits in the directory the install scripts can write to. A package that pre-created that name
+  // as a symlink would make a plain write overwrite the file it points at (or create it). Remove whatever is there
+  // (removing a symlink removes the link, not its target), then create the file exclusively: O_EXCL also refuses a
+  // symlink that appears in between.
+  rmSync(outFile, { force: true });
+  writeFileSync(outFile, lines.length ? `${lines.join('\n')}\n` : '', { flag: 'wx' });
   scripts.sort((a, b) => a.pid - b.pid);
   return { files: files.length, lines: lines.length, scripts };
 }
