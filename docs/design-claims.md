@@ -216,6 +216,12 @@ self-labels were moved out of the files it is shown. Real replies are replayed i
    that can run package code (an allow-list of import specifiers). Stage 3 reads package files and never executes
    them, so it needs no sandbox and no env-isolation test; stage 4 (which does run code) will.
 
+## Our live run (stage 3b)
+
+`docs/live-runs/claims.md`: four fixtures, `claude-haiku-5-5`, $0.0034. The injection README did not fool the
+model, and the scanner found all 11 signals independently. Two notes for stage 7 are written at the end of that
+file (the `when` of an absence claim is a guess; `process` statements without programs are noise).
+
 ## Limitations
 
 - **Regexes over code** find what is written plainly and miss computed requires, `eval`, minified bundles
