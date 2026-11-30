@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-exercise-avoid",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Simple in-memory key-value cache with TTL."
+}

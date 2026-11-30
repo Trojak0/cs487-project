@@ -18,18 +18,27 @@ import { escapeText } from './text.js';
 import { isPackageName } from '../install/package-name.js';
 
 /**
+ * The package's own directory for a tarball install: installDir/node_modules/<name>, or null when the name is not
+ * a valid package name or that directory has no readable package.json (missing, symlinked, outside). Strict on
+ * purpose: callers that must NOT fall back to the whole install directory (the exercise generator) use this.
+ * @param {import('../install/types.js').InstallResult} r
+ * @returns {string|null}
+ */
+export function strictPackageDir(r) {
+  const name = r.manifest?.name;
+  if (!isPackageName(name)) return null;
+  const p = safePath(r.installDir, `node_modules/${name}/package.json`);
+  return 'refused' in p ? null : join(r.installDir, 'node_modules', name);
+}
+
+/**
  * Where the package's own files are, for an InstallResult. For a tarball install the package is
  * installDir/node_modules/<name>; for a project source it is the project itself (installDir holds its
  * package.json).
  * @param {import('../install/types.js').InstallResult} r
  */
 export function packageDirOf(r) {
-  const name = r.manifest?.name;
-  if (isPackageName(name)) {
-    const p = safePath(r.installDir, `node_modules/${name}/package.json`);
-    if (!('refused' in p)) return join(r.installDir, 'node_modules', name);
-  }
-  return r.installDir;
+  return strictPackageDir(r) ?? r.installDir;
 }
 
 /** Statements in, statements with ids out: d = declared (package.json), s = static, c = model. */

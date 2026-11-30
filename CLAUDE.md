@@ -96,6 +96,7 @@ npm run demo:install      # harmless package: expect verdict SAFE
 npm run demo:hostile      # simulated malicious package: expect MALICIOUS
 npm run demo:dep-hostile  # clean package, hostile dependency: expect MALICIOUS
 npm run demo:exercise      # require-time attack: install SAFE, exercise run MALICIOUS (also --fixture=api-time-pkg, benign-lib-pkg)
+npm run live:exercise      # the whole stage 4 with the real model on six fixtures (needs the VM and an API key in .env); writes docs/live-runs/exercise.md
 npm run bench:trace       # tracing overhead
 npm run eval:select       # redraw the malicious sample list (needs a dataset clone; see docs/STATUS.md)
 npm run eval:fetch        # turn the drawn samples into tarballs (extract + pack only, never installs)
