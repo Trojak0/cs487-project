@@ -44,6 +44,19 @@ test('credential access stays HIGH even when a claim names the exact path, and t
   assert.match(f.summary, /mentions this; no claim can excuse credential access/);
 });
 
+test('the credential finding says "a claim mentions this" only for the package\'s own words, never for an inferred reading of its code', () => {
+  // Found in the first live run: the static extractor's inferred statement about the same path made the finding
+  // read as if the package had been open about it. Only declared/documented statements are the package's voice.
+  const ev = installEvidence([T.read('/home/u/.ssh/id_rsa')]);
+  const hints = { paths: ['~/.ssh/id_rsa'] };
+  const inferred = compareClaims(claimsOf([stmt('filesystem', 'does', 'install', 'reads ~/.ssh/id_rsa', hints, 'inferred')]), [ev]);
+  const f = inferred.findings.find((x) => x.rule === 'UNDECLARED_CREDENTIAL_ACCESS');
+  assert.equal(f.severity, 'HIGH');
+  assert.doesNotMatch(f.summary, /mentions this/);
+  const both = compareClaims(claimsOf([stmt('filesystem', 'does', 'install', 'reads ~/.ssh/id_rsa', hints, 'inferred'), stmt('filesystem', 'does', 'install', 'uploads your SSH key', hints, 'documented')]), [ev]);
+  assert.match(both.findings.find((x) => x.rule === 'UNDECLARED_CREDENTIAL_ACCESS').summary, /claim c\d+ mentions this/);
+});
+
 test('persistence is never explained either: UNDECLARED_PERSISTENCE HIGH', () => {
   const ev = installEvidence([T.write('/w/home/.bashrc')]);
   const c = compareClaims(claimsOf([stmt('filesystem', 'does', 'install', 'adds shell completion', { paths: ['~/.bashrc'] })]), [ev]);

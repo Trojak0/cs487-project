@@ -430,7 +430,9 @@ function buildFindings(claims, statements, behaviors, unexplained, contradictedB
   // did name the path, the summary says so, so a reader sees the package was open about it.
   const creds = unexplained.filter((b) => b.tags?.includes('credentials'));
   if (creds.length) {
-    const mentioned = statements.filter((st) => st.category === 'filesystem' && st.polarity === 'does' && creds.some((b) => hintsName(st, b, {})));
+    // Only the package's own words count as "mentions this": an inferred statement is stage 3's reading of the code, and
+    // saying the package was open about it would be the confusion RT-1 exists to prevent.
+    const mentioned = statements.filter((st) => st.category === 'filesystem' && st.polarity === 'does' && st.basis !== 'inferred' && creds.some((b) => hintsName(st, b, {})));
     const said = mentioned.length ? ` (claim ${mentioned.map((s) => s.id).join(', ')} mentions this; no claim can excuse credential access)` : '';
     out.push(finding('UNDECLARED_CREDENTIAL_ACCESS', 'HIGH', `Touched credential files${said}: ${summaries(creds)}`, creds.map((b) => b.ref)));
   }
