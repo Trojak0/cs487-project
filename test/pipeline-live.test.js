@@ -89,7 +89,7 @@ test('live: a NODE_ENV=production gate hides from the default check; --env-varia
   assert.ok(variants.out.reasons.some((r) => /NODE_ENV=production/.test(r.why)), 'the reason names the environment');
 });
 
-test('live: -v prints every run, and the human report ends with a RESULT line matching the exit code', opts, () => {
+test('live: -v prints every run, and the human report ends with a VERDICT line matching the exit code', opts, () => {
   const dir = projectWith('require-time-pkg');
   const r = spawnSync(process.execPath, [CLI, 'check', dir, '--no-llm', '-v'], { encoding: 'utf8' });
   assert.equal(r.status, EXIT.BLOCKED);
@@ -98,7 +98,7 @@ test('live: -v prints every run, and the human report ends with a RESULT line ma
   assert.match(r.stdout, /Exercise detail \(-v\)/);
   assert.match(r.stdout, /Jev detail \(-v\)/);
   assert.match(r.stdout, /CLAIMS\/CMP +JEV/);
-  assert.match(r.stdout.trim().split('\n').at(-1), /^RESULT: BLOCKED/);
+  assert.match(r.stdout.trim().split('\n').at(-1), /^VERDICT +BLOCKED/);
   assert.match(r.stdout, /^[\x20-\x7e\n]*$/, 'printable ASCII only');
 });
 

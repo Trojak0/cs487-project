@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { asciiJson } from '../metadata/cli.js';
 import { parseArgs } from './args.js';
 import { llmLine, printable, renderReport, runLine } from './render.js';
+import { modelLine, renderSummary, stepLine } from './summary.js';
 
 export { printable };
 
@@ -61,7 +62,8 @@ const USAGE = `usage: taster check [project-dir] [options]
     --fast          install-time check only; skip the exercise stage
     --deep          model-written claims for every installed package, not only direct and scripted ones
     --env-variants  also load each direct dependency with NODE_ENV=production
-    -v, --verbose   show each run live, and afterwards every run's detail and the model's test program
+    -v, --verbose   everything: each run live, every package's table row and detail, the model's test program
+                    (the default output is a short summary of what was found and what to do next)
 
   The model is ON by default when an API key is available (package files are sent to the API). TASTER_NO_LLM=1
   also turns it off.
@@ -72,7 +74,7 @@ const USAGE = `usage: taster check [project-dir] [options]
 // into a ticket or a test never carries escape codes.
 const PAINT = { PASS: '1;32', BLOCKED: '1;31', REVIEW: '1;33', FAILED: '1;31' };
 const paintResult = (line) => {
-  const m = /^RESULT: (PASS|BLOCKED|REVIEW|FAILED)/.exec(line);
+  const m = /^VERDICT +(PASS|BLOCKED|REVIEW|FAILED)/.exec(line);
   return m ? `\x1b[${PAINT[m[1]]}m${line}\x1b[0m` : line;
 };
 
@@ -106,8 +108,14 @@ export async function main(argv, io = {}) {
     decide ??= (await import('../exercise/llm-generator.js')).llmWanted;
     model ??= (await import('../llm/claude.js')).DEFAULT_MODEL;
   }
+  const modelDecision = noLlm ? { use: false, why: 'LLM disabled by option' } : decide({ llm: true });
   say(`TASTER check: ${printable(projectDir)}`);
-  say(llmLine(noLlm ? { use: false, why: 'LLM disabled by option' } : decide({ llm: true }), { model, asked: noLlm }));
+  if (verbose) say(llmLine(modelDecision, { model, asked: noLlm }));
+  else {
+    say('Running your dependencies in a sandbox with no network and watching what they do. Nothing runs on this machine.');
+    say(modelLine(modelDecision, { model, asked: noLlm }));
+    say('');
+  }
   for (const w of args.warnings) say(`warning: ${printable(w)}`);
 
   const emit = (line) => log(color ? paintResult(line) : line);
@@ -116,14 +124,15 @@ export async function main(argv, io = {}) {
     checkProject ??= (await import('../pipeline/pipeline.js')).checkProject;
     report = await checkProject(projectDir, {
       llm: !noLlm, fast, deep, envVariants,
-      progress: json ? undefined : (l) => log(l),
+      // -v: the raw `stage N` lines. Default: one `[n/total]` line per step (the pipeline names the step; we word it).
+      progress: json ? undefined : verbose ? (l) => log(l) : (_l, meta) => { const s = meta?.step ? stepLine(meta.step, { fast }) : null; if (s) log(s); },
       onRun: verbose && !json ? (p, r) => log(runLine(p, r)) : undefined,
     });
   } catch (e) {
     // Preparation failed (no package.json, unsupported dependency source, download failed...).
     const message = e instanceof Error ? e.message : String(e);
     if (json) log(asciiJson({ outcome: 'FAILED', error: message }));
-    else { log(''); emit(`RESULT: FAILED  could not prepare the check: ${printable(message)}`); }
+    else { log(''); emit(`VERDICT  FAILED   could not prepare the check: ${printable(message)}`); }
     return EXIT.FAILED;
   }
 
@@ -140,7 +149,8 @@ export async function main(argv, io = {}) {
     }));
     return code;
   }
-  for (const line of renderReport(report, { fast, verbose })) emit(line);
+  if (verbose) for (const line of renderReport(report, { fast, verbose })) emit(line);
+  else { log(''); for (const line of renderSummary(report, { fast })) emit(line); }
   return code;
 }
 

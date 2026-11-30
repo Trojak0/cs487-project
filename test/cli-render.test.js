@@ -31,25 +31,25 @@ test('a clean project: the summary, the table with one row per package, and a PA
   for (const col of ['INSTALL', 'EXERCISE', 'META', 'CLAIMS/CMP']) assert.ok(head.includes(col), col);
   const row = lines.find((l) => l.startsWith('p@1.0.0 (dep)'));
   assert.match(row, /SAFE\/SAFE/);
-  assert.match(out, /RESULT: PASS .*npm ci/);
+  assert.match(out, /^VERDICT +PASS +Safe to run: npm ci$/m);
 });
 
 test('each outcome has its own headline; FAILED says it is not a pass', () => {
-  assert.match(text(report({ outcome: 'BLOCKED' })), /RESULT: BLOCKED .*Do not install/);
-  assert.match(text(report({ outcome: 'REVIEW' })), /RESULT: REVIEW .*read the findings/);
+  assert.match(text(report({ outcome: 'BLOCKED' })), /^VERDICT +BLOCKED +Do not install/m);
+  assert.match(text(report({ outcome: 'REVIEW' })), /^VERDICT +REVIEW +Read what is listed above/m);
   const failed = text(report({ outcome: 'FAILED' }));
-  assert.match(failed, /RESULT: FAILED/);
+  assert.match(failed, /^VERDICT +FAILED/m);
   assert.match(failed, /NOT a pass/);
-  assert.doesNotMatch(failed, /RESULT: PASS/);
+  assert.doesNotMatch(failed, /VERDICT +PASS/);
 });
 
 test('--fast: the PASS headline and the limit line say only the install was checked; otherwise the limit names the exercise', () => {
   const fast = text(report(), { fast: true });
   assert.match(fast, /limit: --fast checks what runs at INSTALL time only/);
-  assert.doesNotMatch(fast, /or on require\(\)/);
+  assert.match(fast, /^TASTER +PASS +nothing suspicious at install time$/m);
   const full = text(report());
   assert.match(full, /limit: only direct dependencies are exercised/);
-  assert.match(full, /or on require\(\)/);
+  assert.match(full, /^TASTER +PASS +nothing suspicious at install time or when loaded$/m);
 });
 
 test('install summary: scripts that ran are listed; a deleted trace (TRACE_MISSING) is not "no install scripts ran"', () => {
@@ -101,8 +101,10 @@ test('notes, warnings and install-verdict notes are printed; time, model spend a
   assert.match(out, /report: \/w\/report\.json/);
 });
 
-test('a report without any Jev result (an older report) shows no Jev column or line', () => {
-  assert.doesNotMatch(text(report({ packages: [pkg({ rules: { install: verdict('SUSPICIOUS', [finding('X', 'MEDIUM')]), exercise: null } })] })), /jev/i);
+test('a report without any Jev result (an older report) shows no Jev column or legend, and the verdict block says "not run"', () => {
+  const out = text(report({ packages: [pkg({ rules: { install: verdict('SUSPICIOUS', [finding('X', 'MEDIUM')]), exercise: null } })] }));
+  assert.doesNotMatch(out, /CLAIMS\/CMP +JEV|JEV: |Jev detail/);
+  assert.match(out, /^JEV +- +not run/m);
 });
 
 // ---------------------------------------------------------------- Jev (stage 8b)
@@ -136,7 +138,7 @@ test('the table has a JEV column after CLAIMS/CMP, with a legend that says advis
   assert.match(row('q'), /REVIEW~$/);
   assert.match(row('r'), / -$/);
   assert.ok(lines.some((l) => /JEV: .*~ = advisory.*does not decide/.test(l)), 'legend');
-  assert.doesNotMatch(text(report()), /JEV/, 'no package has a Jev result: no column');
+  assert.doesNotMatch(text(report()), /CLAIMS\/CMP +JEV|JEV: /, 'no package has a Jev result: no column or legend');
 });
 
 test('hasFindings: a Jev REVIEW or BLOCK (even advisory) gets a details section; ALLOW does not; a Jev error does', () => {
@@ -406,7 +408,7 @@ test('-v changes nothing but the extra section: same headline, same table, same 
   const r = report({ outcome: 'REVIEW', reasons: [{ outcome: 'REVIEW', stage: 'compare', package: 'p@1.0.0', why: 'x' }] });
   const plain = renderReport(r, {});
   const verbose = renderReport(r, { verbose: true });
-  for (const l of plain.filter((x) => /^(PACKAGE|p@1\.0\.0|Why:|\s+REVIEW +stage|RESULT)/.test(x))) assert.ok(verbose.includes(l), l);
+  for (const l of plain.filter((x) => /^(PACKAGE|p@1\.0\.0|Why:|\s+REVIEW +stage|VERDICT)/.test(x))) assert.ok(verbose.includes(l), l);
 });
 
 // ---------------------------------------------------------------- program text, run lines, the LLM line

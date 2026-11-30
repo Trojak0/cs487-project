@@ -7,7 +7,9 @@ import { renderJev } from '../jev/jev.js';
 import { envLabel } from '../pipeline/outcome.js';
 
 /** Printable ASCII only, so a hostile name cannot inject terminal escape sequences or hide text. */
-export const printable = (s) => String(s).replace(/[^\x20-\x7e]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
+import { printable } from './printable.js';
+import { opinionLines } from './summary.js';
+export { printable };
 
 const P = (s) => printable(s ?? '');
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n - 3)}...` : t; };
@@ -265,13 +267,8 @@ export function renderReport(r, o = {}) {
   log(`report: ${P(join(String(r.workDir ?? ''), 'report.json'))}`);
   if (o.fast) log('limit: --fast checks what runs at INSTALL time only; code that misbehaves when imported was not exercised.');
   else log('limit: only direct dependencies are exercised, with made-up arguments; time-, environment- or sandbox-gated behavior can stay hidden.');
-  const headline = {
-    PASS: `RESULT: PASS     nothing suspicious at install time${o.fast ? '' : ' or on require()'}. Safe to run: npm ci`,
-    BLOCKED: 'RESULT: BLOCKED  a dependency behaved maliciously. Do not install.',
-    REVIEW: 'RESULT: REVIEW   something needs a person: read the findings above before installing.',
-    FAILED: 'RESULT: FAILED   the check could not complete, so this is NOT a pass.',
-  }[r.outcome] ?? 'RESULT: FAILED   the check could not complete, so this is NOT a pass.';
+  // The same TASTER / JEV / VERDICT block the default output ends with (summary.js), so both outputs end alike.
   log('');
-  log(headline);
+  for (const l of opinionLines(r, { fast: o.fast })) log(l);
   return out;
 }
