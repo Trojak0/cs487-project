@@ -25,7 +25,8 @@
     "eval:fetch": "node src/eval/fetch.js",
     "metadata": "node src/metadata/cli.js",
     "live:metadata": "node src/metadata/benign-run.js",
-    "live:claims": "node scripts/live-claims.js"
+    "live:claims": "node scripts/live-claims.js",
+    "live:exercise": "node scripts/live-exercise.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

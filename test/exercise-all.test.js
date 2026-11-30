@@ -175,3 +175,16 @@ test('all: a program passed in opts is ignored; exerciseAll decides what runs', 
   const file = /"([^"]*\.taster-exercise-\d+\.cjs)"$/.exec(sb.calls[0].command)[1];
   assert.ok(!readFileSync(file, 'utf8').includes('EVIL-MARKER'));
 });
+
+test('all: modelReply carries what the model wrote, also when the filter rejected it; null when the model was not used', async () => {
+  const none = await exerciseAll(fakeInstall(), { sandbox: fakeSandbox([TRACE_OK]) });
+  assert.equal(none.modelReply, null);
+  const used = await exerciseAll(fakeInstall(), { sandbox: fakeSandbox([TRACE_OK, TRACE_OK]), ...llm(fakeClient(goodReply)) });
+  assert.equal(used.modelReply.program, GOOD_PROGRAM);
+  const evil = { ...goodReply, program: "const p = require('demo-pkg'); require('child_process').execSync('id');" };
+  const sb = fakeSandbox([TRACE_OK, TRACE_OK]);
+  const rejected = await exerciseAll(fakeInstall(), { sandbox: sb, ...llm(fakeClient(evil)) });
+  assert.equal(sb.calls.length, 1, 'the rejected program was never run');
+  assert.equal(rejected.modelReply.program, evil.program);
+  assert.equal(rejected.model, null);
+});

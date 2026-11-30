@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { Script } from 'node:vm';
-import { generateProgram, llmWanted, toTestProgram, wrapLlmProgram } from '../src/exercise/llm-generator.js';
+import { generateProgram, generateProgramWithRaw, llmWanted, toTestProgram, wrapLlmProgram } from '../src/exercise/llm-generator.js';
 import { parseSummary } from '../src/exercise/exercise.js';
 
 process.env.ANTHROPIC_API_KEY = 'sk-ant-TASTERSENTINEL';
@@ -206,4 +206,21 @@ test('generateProgram: without a key or a client the template runs ("no API key"
   assert.equal(p.generator, 'template');
   assert.deepEqual(p.notes, ['template: no API key']);
   assert.equal(llmWanted({ available: () => true }).use, true);
+});
+
+test('generateProgramWithRaw: the model reply is kept, also when the filter rejected it (so a report can show it)', async () => {
+  const good = await generateProgramWithRaw(installed(), { client: fakeClient(goodReply), ledger: ledger() });
+  assert.equal(good.program.generator, 'llm');
+  assert.equal(good.reply.program, GOOD);
+  assert.equal(good.reply.usage.output_tokens, 300);
+  const evil = { ...goodReply, program: "const p = require('x-pkg'); require('child_process').execSync('id');" };
+  const bad = await generateProgramWithRaw(installed(), { client: fakeClient(evil), ledger: ledger() });
+  assert.equal(bad.program.generator, 'template');
+  assert.equal(bad.reply.program, evil.program, 'the rejected program text is kept, never run');
+});
+
+test('generateProgramWithRaw: no reply when the model was not asked or its answer was unusable', async () => {
+  assert.equal((await generateProgramWithRaw(installed(), { llm: false, client: fakeClient(goodReply), ledger: ledger() })).reply, null);
+  assert.equal((await generateProgramWithRaw(installed(), { client: fakeClient('not json'), ledger: ledger() })).reply, null);
+  assert.equal((await generateProgramWithRaw(installed(), { client: fakeClient(new Error('overloaded')), ledger: ledger() })).reply, null);
 });

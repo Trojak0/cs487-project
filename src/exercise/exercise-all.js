@@ -18,7 +18,7 @@
 // demo spend money on its own. TASTER_NO_LLM=1 still wins over llm: true.
 import { combineExercise } from './combine.js';
 import { exercisePackage, judgeExercise } from './exercise.js';
-import { generateProgram } from './llm-generator.js';
+import { generateProgramWithRaw } from './llm-generator.js';
 
 /** @typedef {import('./types.js').ExerciseResult} ExerciseResult */
 /** @typedef {import('../verdict/types.js').Verdict} Verdict */
@@ -30,8 +30,9 @@ import { generateProgram } from './llm-generator.js';
  * @param {boolean} [opts.alwaysRunModel] run it even when the template run is already MALICIOUS
  * @param {any} [opts.client] @param {string} [opts.model] @param {string} [opts.ledger]  for generateProgram (tests inject these)
  * @returns {Promise<{ template: { result: ExerciseResult, verdict: Verdict|null }, model: { result: ExerciseResult, verdict: Verdict|null }|null,
- *                     modelSkipped: string|null, verdict: Verdict|null }>}
+ *                     modelSkipped: string|null, modelReply: object|null, verdict: Verdict|null }>}
  *   verdict is null only when the template run left no evidence. modelSkipped says why there was no model run.
+ *   modelReply is what the model wrote (also when the filter rejected it; that text is only ever shown), or null.
  */
 export async function exerciseAll(installResult, opts = {}) {
   const { llm, alwaysRunModel, client, model, ledger, available, ...runOpts } = opts;
@@ -40,8 +41,8 @@ export async function exerciseAll(installResult, opts = {}) {
   const templateResult = await exercisePackage(installResult, runOpts);
   const templateVerdict = judgeExercise(templateResult);
   const template = { result: templateResult, verdict: templateVerdict };
-  const done = (modelSkipped, modelRun = null) => ({
-    template, model: modelRun, modelSkipped,
+  const done = (modelSkipped, modelRun = null, modelReply = null) => ({
+    template, model: modelRun, modelSkipped, modelReply,
     verdict: combineExercise(templateVerdict, modelRun ? modelRun.verdict : undefined),
   });
 
@@ -49,9 +50,9 @@ export async function exerciseAll(installResult, opts = {}) {
   if (llm !== true) return done('model run not requested (pass llm: true)');
   if (templateVerdict.verdict === 'MALICIOUS' && !alwaysRunModel) return done('model run skipped: the template run is already MALICIOUS');
 
-  const program = await generateProgram(installResult, { llm: true, client, model, ledger, available });
-  if (program.generator !== 'llm') return done(`model program not used: ${program.notes.join('; ')}`);
+  const { program, reply } = await generateProgramWithRaw(installResult, { llm: true, client, model, ledger, available });
+  if (program.generator !== 'llm') return done(`model program not used: ${program.notes.join('; ')}`, null, reply);
 
   const modelResult = await exercisePackage(installResult, { ...runOpts, program });
-  return done(null, { result: modelResult, verdict: judgeExercise(modelResult) });
+  return done(null, { result: modelResult, verdict: judgeExercise(modelResult) }, reply);
 }

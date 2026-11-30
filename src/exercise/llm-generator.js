@@ -121,6 +121,28 @@ export function llmWanted(opts = {}) {
 }
 
 /**
+ * generateProgram() plus the model's validated reply, so a report can show what the model wrote even when the
+ * filter rejected it (that text is only ever printed, never run). `reply` is null when the model was not
+ * asked or its answer was unusable.
+ * @param {import('../install/types.js').InstallResult} installResult
+ * @param {{ llm?: boolean, client?: any, model?: string, ledger?: string, available?: () => boolean }} [opts]
+ * @returns {Promise<{ program: TestProgram, reply: Awaited<ReturnType<typeof generateLlmProgram>>|null }>}
+ */
+export async function generateProgramWithRaw(installResult, opts = {}) {
+  const name = installResult.package.name;
+  const template = (notes) => ({ generator: 'template', model: null, source: buildTemplateProgram(name), notes });
+  const want = llmWanted(opts);
+  if (!want.use) return { program: template([`template: ${want.why}`]), reply: null };
+  let reply;
+  try {
+    reply = await generateLlmProgram(installResult, opts);
+  } catch (e) {
+    return { program: template([`LLM generation failed, fell back to the template: ${clip(e instanceof Error ? e.message : String(e), 200)}`]), reply: null };
+  }
+  return { program: toTestProgram(reply, name), reply };
+}
+
+/**
  * The program to run: the model's, if wanted and it passes the filter, else the template. Never throws for
  * model trouble: every failure is a note and a template program.
  * @param {import('../install/types.js').InstallResult} installResult
@@ -128,15 +150,5 @@ export function llmWanted(opts = {}) {
  * @returns {Promise<TestProgram>}
  */
 export async function generateProgram(installResult, opts = {}) {
-  const name = installResult.package.name;
-  const template = (notes) => ({ generator: 'template', model: null, source: buildTemplateProgram(name), notes });
-  const want = llmWanted(opts);
-  if (!want.use) return template([`template: ${want.why}`]);
-  let out;
-  try {
-    out = await generateLlmProgram(installResult, opts);
-  } catch (e) {
-    return template([`LLM generation failed, fell back to the template: ${clip(e instanceof Error ? e.message : String(e), 200)}`]);
-  }
-  return toTestProgram(out, name);
+  return (await generateProgramWithRaw(installResult, opts)).program;
 }
