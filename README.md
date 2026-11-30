@@ -1,5 +1,21 @@
 # TASTER — Tracing and Sandboxed Testing of External Repositories
 
+TASTER decides whether an npm package is malicious by **running it** in a sandbox and judging what it actually did, instead of reading its code and guessing. A CS487 final project by Petr Novak and Adam Trojak.
+
+```
+ package ──► 1 install ──► 2 metadata ──► 3 claims ──► 4 test program ──► 5 run + trace
+ (tarball)   (sandbox)     typosquat      what does    written for the    (sandbox, strace)
+                                          it SAY it    package (a model
+                                          does?        or a template)
+                                                                  │
+   8 judge ◄── 7 compare claims vs observed ◄── 6 normalize trace into Evidence ◄┘
+   (rules, then a learned judge, Jev; low confidence -> a person)
+```
+
+Why running it matters: real attacks fire from install scripts and from `require()`, so a scanner that only reads code can be talked past (a README can say "this package is safe"). Install scripts are enabled **on purpose**, which is only acceptable because everything runs inside the sandbox, with no network. A blocked attempt counts like a successful one: the sandbox is the only reason it failed.
+
+What is in the repo: the pipeline (`src/`), the user-facing command `taster check`, an evaluation on 60 real packages (30 malicious, 30 benign), a learned judge and an honest account of how it did, and ten attacks we made against our own tool. See [What we found](#what-we-found) and [Where things are](#where-things-are).
+
 ## Supported platforms
 
 | Platform | Sandbox backend | Requirement |
@@ -150,6 +166,36 @@ npm run demo:check           # the Mandelbrot project: PASS (esbuild's postinsta
 npm run demo:check-hostile   # the same project plus a clean-looking package with a hostile dependency: BLOCKED
 ```
 **Limits today:** only direct dependencies are exercised, with made-up arguments, and only `NODE_ENV=production` is tried as a variant; time- or host-gated behavior can stay hidden (`docs/STATUS.md` lists them). Git and workspace (`link`) dependencies are refused with a clear message; downloads use the public registry and ignore your `~/.npmrc`.
+
+## What we found
+
+**Evaluation.** 30 malicious samples (drawn from the [DataDog malicious-packages dataset](https://github.com/DataDog/malicious-software-packages-dataset), seeded draw) and 30 popular benign packages, each run through the whole pipeline. The categories and the counting rule were fixed before any result, and every doubt was counted against us. Full tables: [`docs/eval-report-no-llm.md`](docs/eval-report-no-llm.md) and [`docs/eval-report-llm.md`](docs/eval-report-llm.md).
+
+| | result |
+|---|---|
+| Malicious, caught of the 17 that ran | **10 of 17 (58.8%, 95% CI 36.0% to 78.4%)** |
+| Malicious, caught of all 30 (could-not-run counted as not caught) | 10 of 30 (33.3%, CI 19.2% to 51.2%) |
+| Benign, clean pass | 16 of 30; 6 of the 22 that ran were flagged (27.3%); 8 could not run |
+
+"Caught" means BLOCKED or REVIEW **and** the blamed package is the sample itself; a flag that only blames a dependency is not credited. The model arm (Claude writes the claims and the test programs) changed no category on either half, at a cost of about $0.12 for all 100 calls. Why the misses and the failures happen, and what we do not know yet, are written down in [`docs/STATUS.md`](docs/STATUS.md) under "Known weaknesses".
+
+**Red team.** We attacked our own tool and recorded ten findings (hidden Unicode instructions, a downloader behind `sudo`, symlinks planted for the host to follow, trace tampering, token-gated payloads and more), what each cost us, and what is still open: [`docs/findings-redteam.md`](docs/findings-redteam.md). The published evaluation numbers stay at the tool as it was before those patches; each patch is tested on its own fixture.
+
+**The learned judge (Jev) did not beat the rules.** We trained it on the real evaluation rows with leave-one-out and four pass/fail criteria written down beforehand. All four failed: from behavior alone it learned nothing beyond the base rate, because six of the seven malicious packages the rules missed show no behavior that differs from a clean package. With the manifest metadata added it scored far better, which fits (but does not prove) a shortcut from how the two halves were sampled. So Jev stays advisory. The plan, the baselines and the result: [`docs/design-jev-training.md`](docs/design-jev-training.md), [`docs/jev-baselines.md`](docs/jev-baselines.md), [`docs/jev-training-result.md`](docs/jev-training-result.md).
+
+**Honest limits.** It sees only what a package does while we watch: a payload gated on the date, a hostname or an environment other than `NODE_ENV=production` stays hidden, and a package that cannot finish its install or run in the sandbox ends as FAILED, not as a verdict (21 of the 60 in our evaluation; the no-network sandbox is the likely cause for many of them, which we have not proven). Only direct dependencies are exercised, with made-up arguments. A failed check is never a pass.
+
+## Where things are
+
+| | |
+|---|---|
+| Start here (for a person or a Claude session joining the project) | [`CLAUDE.md`](CLAUDE.md), then [`docs/STATUS.md`](docs/STATUS.md) |
+| What each stage does and why | `docs/design-*.md` (install, metadata, claims, exercise, compare, taster check, Jev, eval runner) |
+| Evaluation reports and the datasets that drew them | `docs/eval-report-*.md`, `datasets/` (names, versions and hashes only; never malware) |
+| Attacks against our own tool | [`docs/findings-redteam.md`](docs/findings-redteam.md), `test/fixtures/redteam-*` |
+| Real runs on a VM, with predictions written first | `docs/live-runs/` |
+| Screenshots of a run on a fresh Ubuntu 24.04 | `demo-files/` |
+| Tests | `npm test` (about 1090; the live ones need the sandbox, so run the whole suite on a machine where `npm run check` passes) |
 
 ## Notes
 - WSL: clone into the Linux filesystem (`~/`), not `/mnt/c/`.
