@@ -161,6 +161,8 @@ JEV      BLOCK~   learned judge, advisory (does not decide): taster-evil-dep@1.0
 VERDICT  BLOCKED  Do not install.
 ```
 
+Example projects to try it on are in [`examples/`](examples/README.md): a clean project, seven variants of it with one extra package each (a credential thief, a typosquat, a phone-home, a package that cannot be observed, a load-time attack, an environment-gated payload, a hostile transitive dependency) and a one-dependency project for `-v`. Their expected outcomes are predictions until `npm run live:examples` has confirmed them on the VM.
+
 Nothing that changed the outcome is left out of the summary; only detail that did not (minor notes, clean packages, the per-package table) is behind `-v`. `--json` is unchanged and always holds everything.
 
 **Beyond the install.** After the install, `taster check` reads each package's metadata and claims, then loads and calls each **direct** dependency inside the sandbox (a deterministic program, and a model-written one when an API key is available) and compares what it did with what it says it does.

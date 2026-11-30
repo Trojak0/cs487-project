@@ -1,0 +1,7 @@
+{
+  "name": "taster-slugify",
+  "version": "1.0.0",
+  "description": "Turns text into URL slugs. HARMLESS SIMULATION: no install script, but it attacks the moment it is require()d.",
+  "main": "index.js",
+  "license": "MIT"
+}

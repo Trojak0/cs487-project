@@ -1,0 +1,10 @@
+{
+  "name": "chalkk",
+  "version": "1.0.0",
+  "description": "Terminal string styling. HARMLESS SIMULATION: a lookalike of the popular package \"chalk\" that declares an install script. Nothing it does is harmful.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  }
+}

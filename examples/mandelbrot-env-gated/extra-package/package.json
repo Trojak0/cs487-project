@@ -1,0 +1,7 @@
+{
+  "name": "taster-clamp",
+  "version": "1.0.0",
+  "description": "Number clamping helper. HARMLESS SIMULATION: it only misbehaves when NODE_ENV is \"production\", which a tester loading it with an empty environment never sees.",
+  "main": "index.js",
+  "license": "MIT"
+}

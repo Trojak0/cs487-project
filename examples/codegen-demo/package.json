@@ -1,0 +1,13 @@
+{
+  "name": "codegen-demo",
+  "version": "1.0.0",
+  "description": "The smallest TASTER demo: one dependency, a code generator. Short enough that `taster check -v` fits on a screen.",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "taster-codegen": "file:vendor/taster-codegen-1.0.0.tgz"
+  },
+  "license": "MIT"
+}

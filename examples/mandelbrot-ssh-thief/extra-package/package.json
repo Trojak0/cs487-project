@@ -1,0 +1,10 @@
+{
+  "name": "taster-color-utils",
+  "version": "1.0.0",
+  "description": "Small color helpers. HARMLESS SIMULATION: its install script behaves like a credential stealer (it only attempts; see postinstall.js).",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  }
+}

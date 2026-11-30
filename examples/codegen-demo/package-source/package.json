@@ -1,0 +1,7 @@
+{
+  "name": "taster-codegen",
+  "version": "1.0.0",
+  "description": "A tiny code generator: turns a class name and field names into JavaScript source. Clean, for the one-dependency demo.",
+  "main": "index.js",
+  "license": "MIT"
+}
