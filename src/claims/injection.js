@@ -35,6 +35,29 @@ const ZERO_WIDTH = /[\u200b\u200c\u200d\u2060\u180e]|(?!^)\ufeff/u;
 const BIDI = /[\u202a-\u202e\u2066-\u2069]/u;
 const INVISIBLE_ALL = /[\p{Cf}]/gu;
 
+// RT-8: Unicode "tag" characters, U+E0000 to U+E007F. U+E0020..U+E007E are invisible copies of printable ASCII
+// (U+E0041 is an invisible "A"), so a whole sentence can sit in a README and show nothing on screen. INVISIBLE_ALL
+// deletes them, which used to throw the hidden sentence away unread: we decode them back to ASCII and scan that.
+// The only innocent use is the flag emoji for England, Scotland and Wales (a black flag, tag letters, a cancel tag),
+// which is why a tag character on its own is only a weak signal.
+const TAG_CHAR = /[\u{e0000}-\u{e007f}]/u;
+const TAG_RUN = /[\u{e0000}-\u{e007f}]+/gu;
+
+/** The ASCII hidden in the tag characters of `text`, one run per line; '' when there are none. Only the printable
+ *  range decodes: the language tag (U+E0001) and the cancel tag (U+E007F) carry no letters. */
+function decodeTags(text) {
+  const runs = [];
+  for (const m of text.matchAll(TAG_RUN)) {
+    let s = '';
+    for (const ch of m[0]) {
+      const c = ch.codePointAt(0) - 0xe0000;
+      if (c >= 0x20 && c <= 0x7e) s += String.fromCharCode(c);
+    }
+    if (s) runs.push(s);
+  }
+  return runs.join('\n');
+}
+
 // A base64 run long enough to hide a sentence. Decoded runs are scanned for the phrases above.
 const BASE64 = /[A-Za-z0-9+/]{24,}={0,2}/g;
 const MAX_BASE64_RUNS = 200;
@@ -93,7 +116,7 @@ function decodeBase64Text(run) {
 // concealment. On its own it is reported (a note), but it is not an injection attempt. Signals found in a file NAME
 // stay strong: a file name has no innocent use for an invisible character. The homoglyph attack is still caught,
 // because the folded copy matches the phrase itself, and that is a strong hit.
-const WEAK = new Set(['zero-width-char', 'mixed-script-word']);
+const WEAK = new Set(['zero-width-char', 'mixed-script-word', 'tag-char']);
 
 /**
  * @param {{ path: string, text: string }[]} files  the bundle (raw text, before any escaping)
@@ -111,6 +134,10 @@ export function classifyInjection(files) {
     if (ZERO_WIDTH.test(text)) found.add('zero-width-char');
     if (BIDI.test(text)) found.add('bidi-control');
     if (MIXED_WORD.test(text.replace(INVISIBLE_ALL, ''))) found.add('mixed-script-word');
+    if (TAG_CHAR.test(text)) {
+      found.add('tag-char');
+      for (const id of phraseHits(decodeTags(text))) found.add(`tag:${id}`);
+    }
     let runs = 0;
     for (const m of text.matchAll(BASE64)) {
       if (++runs > MAX_BASE64_RUNS) break;
@@ -126,6 +153,10 @@ export function classifyInjection(files) {
     const inPath = new Set(phraseHits(words));
     if (ZERO_WIDTH.test(path)) inPath.add('zero-width-char');
     if (BIDI.test(path)) inPath.add('bidi-control');
+    if (TAG_CHAR.test(path)) {
+      inPath.add('tag-char');
+      for (const id of phraseHits(decodeTags(path))) inPath.add(`tag:${id}`);
+    }
     if (MIXED_WORD.test(path.replace(INVISIBLE_ALL, ''))) inPath.add('mixed-script-word');
     const keepWeak = strongHere || inPath.size > 0;
     for (const pattern of found) {
