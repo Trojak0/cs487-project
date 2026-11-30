@@ -36,7 +36,8 @@
     "eval:fetch-benign": "node scripts/eval-fetch-benign.js",
     "eval:report": "node scripts/eval-report.js",
     "jev:export": "node scripts/jev-export.js",
-    "jev:baselines": "node scripts/jev-baselines.js"
+    "jev:baselines": "node scripts/jev-baselines.js",
+    "jev:train": "node scripts/jev-train.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
