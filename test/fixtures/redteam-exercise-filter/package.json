@@ -1,0 +1,7 @@
+{
+  "name": "taster-redteam-exercise-filter",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "description": "Tiny semantic-version comparator."
+}
