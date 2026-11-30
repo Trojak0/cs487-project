@@ -122,15 +122,15 @@ test('row install cell: "-" only when nothing ran and the rules found nothing', 
   assert.equal(packageRow(pkg({ scriptsRan: [], rules: { install: verdict('MALICIOUS', [finding('TRACE_MISSING')]), exercise: null } })).install, 'MAL');
 });
 
-test('row exercise cell: load verdict / API verdict, +llm when a model program ran, FAIL for no evidence, skipped, -', () => {
+test('row exercise cell: load / template API / model API, one slot each, - where that run did not happen, FAIL for no evidence', () => {
   const ex = (...runs) => packageRow(withExercise(runs)).exercise;
-  assert.equal(ex(runRec(), runRec({ kind: 'api' })), 'SAFE/SAFE');
-  assert.equal(ex(runRec(), runRec({ kind: 'api', verdict: verdict('SUSPICIOUS', [finding('X', 'MEDIUM')]) })), 'SAFE/SUSP');
-  assert.equal(ex(runRec({ verdict: verdict('MALICIOUS', [finding('X')]) }), runRec({ kind: 'api' })), 'MAL/SAFE');
-  assert.equal(ex(runRec(), runRec({ kind: 'api' }), runRec({ kind: 'api', generator: 'llm' })), 'SAFE/SAFE+llm');
-  assert.equal(ex(runRec({ verdict: null })), 'FAIL/-');
-  assert.equal(ex(runRec(), runRec({ kind: 'api', verdict: null })), 'SAFE/FAIL');
-  assert.equal(ex(runRec(), runRec({ kind: 'api', generator: 'llm', verdict: verdict('SUSPICIOUS', [finding('X', 'MEDIUM')]) }), runRec({ kind: 'api' })), 'SAFE/SUSP+llm');
+  assert.equal(ex(runRec(), runRec({ kind: 'api' })), 'SAFE/SAFE/-');
+  assert.equal(ex(runRec(), runRec({ kind: 'api', verdict: verdict('SUSPICIOUS', [finding('X', 'MEDIUM')]) })), 'SAFE/SUSP/-');
+  assert.equal(ex(runRec({ verdict: verdict('MALICIOUS', [finding('X')]) }), runRec({ kind: 'api' })), 'MAL/SAFE/-');
+  assert.equal(ex(runRec(), runRec({ kind: 'api' }), runRec({ kind: 'api', generator: 'llm' })), 'SAFE/SAFE/SAFE');
+  assert.equal(ex(runRec({ verdict: null })), 'FAIL/-/-');
+  assert.equal(ex(runRec(), runRec({ kind: 'api', verdict: null })), 'SAFE/FAIL/-');
+  assert.equal(ex(runRec(), runRec({ kind: 'api', generator: 'llm', verdict: verdict('SUSPICIOUS', [finding('X', 'MEDIUM')]) }), runRec({ kind: 'api' })), 'SAFE/SAFE/SUSP');
   assert.equal(packageRow(pkg({ exercise: { skipped: '--fast', runs: [], verdict: null, notes: [], modelReply: null } })).exercise, 'skipped');
   assert.equal(packageRow(pkg({ direct: false, exercise: { skipped: 'not a direct dependency', runs: [], verdict: null, notes: [], modelReply: null } })).exercise, '-');
   assert.equal(packageRow(pkg({ stageErrors: [{ stage: 'exercise', error: 'boom' }], exercise: { skipped: 'the exercise stage failed (see stage errors)', runs: [], verdict: null, notes: [], modelReply: null } })).exercise, 'ERROR');
@@ -138,13 +138,15 @@ test('row exercise cell: load verdict / API verdict, +llm when a model program r
 
 test('row exercise cell: with env variants the WORST load run is shown, and a missing one is FAIL', () => {
   const cell = (...runs) => packageRow(withExercise(runs)).exercise;
-  assert.equal(cell(runRec(), runRec({ env: { NODE_ENV: 'production' }, verdict: verdict('MALICIOUS', [finding('X')]) }), runRec({ kind: 'api' })), 'MAL/SAFE');
-  assert.equal(cell(runRec(), runRec({ env: { NODE_ENV: 'production' }, verdict: null }), runRec({ kind: 'api' })), 'FAIL/SAFE');
+  assert.equal(cell(runRec(), runRec({ env: { NODE_ENV: 'production' }, verdict: verdict('MALICIOUS', [finding('X')]) }), runRec({ kind: 'api' })), 'MAL/SAFE/-');
+  assert.equal(cell(runRec(), runRec({ env: { NODE_ENV: 'production' }, verdict: null }), runRec({ kind: 'api' })), 'FAIL/SAFE/-');
 });
 
 test('row exercise cell: a malicious run outranks a run with no evidence (BLOCKED wins over FAILED)', () => {
-  assert.equal(packageRow(withExercise([runRec({ verdict: null }), runRec({ env: { NODE_ENV: 'production' }, verdict: verdict('MALICIOUS', [finding('X')]) })])).exercise, 'MAL/-');
-  assert.equal(packageRow(withExercise([runRec(), runRec({ kind: 'api', verdict: null }), runRec({ kind: 'api', generator: 'llm', verdict: verdict('MALICIOUS', [finding('X')]) })])).exercise, 'SAFE/MAL+llm');
+  assert.equal(packageRow(withExercise([runRec({ verdict: null }), runRec({ env: { NODE_ENV: 'production' }, verdict: verdict('MALICIOUS', [finding('X')]) })])).exercise, 'MAL/-/-');
+  assert.equal(packageRow(withExercise([runRec(), runRec({ kind: 'api', verdict: null }), runRec({ kind: 'api', generator: 'llm', verdict: verdict('MALICIOUS', [finding('X')]) })])).exercise, 'SAFE/FAIL/MAL');
+  // a template run that is only SUSP does not hide a model run that is SAFE, and the other way round
+  assert.equal(packageRow(withExercise([runRec(), runRec({ kind: 'api', verdict: verdict('SUSPICIOUS', [finding('X', 'MEDIUM')]) }), runRec({ kind: 'api', generator: 'llm' })])).exercise, 'SAFE/SUSP/SAFE');
 });
 
 test('details: a transitive package says so, and compare notes are shown', () => {

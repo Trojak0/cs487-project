@@ -39,8 +39,11 @@ export function packageRow(p) {
   else if (runs.length) {
     // With --env-variants there is one load run per environment: show the worst.
     const loads = runs.filter((r) => r.kind === 'load');
+    // One slot per kind of run, so a verdict is never credited to the wrong program: the model's program is code
+    // the MODEL wrote, the template is ours, and they can disagree (that is the point of running both).
+    const slot = (list) => (list.length ? worstCell(list) : '-');
     const api = runs.filter((r) => r.kind === 'api');
-    exercise = `${loads.length ? worstCell(loads) : '-'}/${api.length ? worstCell(api) : '-'}${api.some((r) => r.generator === 'llm') ? '+llm' : ''}`;
+    exercise = [slot(loads), slot(api.filter((r) => r.generator !== 'llm')), slot(api.filter((r) => r.generator === 'llm'))].join('/');
   }
   const metadata = sevShort(worstSeverity(metaFindings(p)));
   const claims = `${P(p.claims?.extractor ?? 'none')} ${sevShort(worstSeverity(p.comparison?.findings))}`;
@@ -170,7 +173,7 @@ export function renderReport(r, o = {}) {
     log('');
     log(line(head));
     for (const x of rows) log(line(x));
-    log('  INSTALL: rules on its own install scripts (- none ran). EXERCISE: load run (require) / API programs (+llm: a model-written one too).');
+    log('  INSTALL: rules on its own install scripts (- none ran). EXERCISE: load run (require) / template API program / model-written API program (- did not run).');
     log('  META: worst metadata finding. CLAIMS/CMP: extractor and worst claims-vs-behavior finding.');
   }
 
