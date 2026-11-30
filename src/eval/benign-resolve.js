@@ -21,13 +21,15 @@ const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall'];
 const MAX_BODY = 5 * 1024 * 1024;
 const BACKOFF_MS = [500, 2000];
 
-const validName = (n) => typeof n === 'string' && n.length <= 214 && NAME.test(n);
+export const validName = (n) => typeof n === 'string' && n.length <= 214 && NAME.test(n);
 
 /** The registry document for a package's latest version. A name steers a URL, so it is validated first. */
 export function registryUrl(name) {
   if (!validName(name)) throw new Error(`not a package name: ${printable(String(name)).slice(0, 80)}`);
   return `${REGISTRY}/${name.replace('/', '%2F')}/latest`;
 }
+
+export const validVersion = (v) => typeof v === 'string' && VERSION.test(v);
 
 const unresolved = (name, reason) => ({ status: 'unresolved', name: cleanText(name), reason });
 
@@ -39,7 +41,7 @@ const unresolved = (name, reason) => ({ status: 'unresolved', name: cleanText(na
 export function candidateFromVersionDoc(name, d) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) return unresolved(name, 'response is not an object');
   if (d.name !== name) return unresolved(name, 'document is for a different name');
-  if (typeof d.version !== 'string' || !VERSION.test(d.version)) return unresolved(name, 'version is not a plain version');
+  if (!validVersion(d.version)) return unresolved(name, 'version is not a plain version');
   const integrity = d.dist?.integrity;
   if (typeof integrity !== 'string' || !INTEGRITY.test(integrity)) return unresolved(name, 'no sha512 integrity');
   const s = d.scripts && typeof d.scripts === 'object' && !Array.isArray(d.scripts) ? d.scripts : {};
