@@ -4,7 +4,7 @@
 // This is the event-stream pattern: you add a clean package; it pulls in a malicious one you never chose.
 // We copy examples/mandelbrot to a scratch directory (the real example stays clean), pack the harmless
 // simulation test/fixtures/dep-hostile-top into vendor/, add it to the lockfile WITHOUT running anything,
-// then run `taster check` on the copy. Expected: RESULT: BLOCKED, findings blamed on taster-evil-dep.
+// then run `taster check` on the copy. Expected: VERDICT BLOCKED, findings blamed on taster-evil-dep.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';

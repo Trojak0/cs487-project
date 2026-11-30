@@ -145,6 +145,24 @@ taster check && npm ci       # install only if the check passes
 | 2 | `REVIEW` | suspicious behavior; read the findings |
 | 3 | `FAILED` | the check could not finish, so this is **not** a pass |
 
+**What you see.** A short summary: one line per step (`[1/6] ...`, so you can tell it is working and which step is slow), what was checked, and, if anything is wrong, which package did what in plain words, what to do next, and three closing lines: `TASTER` (the rules and the sandbox runs), `JEV` (the learned judge; `~` means advisory, it does not decide) and `VERDICT` (what the exit code reports). A blocked run looks like this:
+
+```
+taster-evil-dep@1.0.0  (its postinstall script)
+  - tried to read credential files: ~/.ssh/id_rsa, ~/.aws/credentials, ~/.npmrc
+  - tried to change a startup file: ~/.bashrc
+  - tried to connect out: 192.0.2.1:443/tcp (blocked by the sandbox)
+The other 19 packages looked fine.
+
+Next: remove taster-evil-dep from the project (npm ls taster-evil-dep shows what pulls it in), then run taster check again.
+
+TASTER   BLOCKED  rules and sandbox runs: a dependency behaved maliciously
+JEV      BLOCK~   learned judge, advisory (does not decide): taster-evil-dep@1.0.0
+VERDICT  BLOCKED  Do not install.
+```
+
+Nothing that changed the outcome is left out of the summary; only detail that did not (minor notes, clean packages, the per-package table) is behind `-v`. `--json` is unchanged and always holds everything.
+
 **Beyond the install.** After the install, `taster check` reads each package's metadata and claims, then loads and calls each **direct** dependency inside the sandbox (a deterministic program, and a model-written one when an API key is available) and compares what it did with what it says it does.
 
 | Option | Effect |
@@ -153,7 +171,7 @@ taster check && npm ci       # install only if the check passes
 | `--fast` | install-time check only; skip the exercise |
 | `--deep` | model-written claims for every installed package, not only direct and scripted ones |
 | `--env-variants` | also load each direct dependency with `NODE_ENV=production` |
-| `-v` | show each run live, then every run's detail and the model's test program |
+| `-v` | everything: each run live, the per-package table and detail, the model's test program |
 | `--json` | machine-readable result only |
 
 **Jev (the learned judge) is advisory for now.** The table's `JEV` column shows what it would decide (`ALLOW~`, `REVIEW~`, `BLOCK~`; `~` means it does not decide), and `--json` carries the full result, but the result comes from the rules until Jev's weights are trained on real labeled runs (`docs/design-jev.md`). `npm run demo:jev` runs one fixture through both the rules and Jev.

@@ -59,7 +59,7 @@ const msg = (e) => (e instanceof Error ? e.message : String(e));
  * @param {any}     [opts.client] @param {string} [opts.ledger] @param {string} [opts.model] @param {() => boolean} [opts.available]
  *                                    the model client and its ledger/model/key check (tests inject these)
  * @param {any}     [opts.sandbox]  stand-in for the MXC SDK for the exercise runs (tests only)
- * @param {(line: string) => void} [opts.progress]  one line per stage as it starts
+ * @param {(line: string, meta?: { step: string }) => void} [opts.progress]  one line per stage as it starts; `meta.step` names the stage for the short output (install, metadata, claims, exercise, compare, judge)
  * @param {(pkg: { name: string, version: string }, run: object) => void} [opts.onRun]  (the run in the report's shape)
  *                                    called as each exercise run finishes (live -v lines)
  * @param {Object} [opts.deps]        tests only: replace installPackage, exerciseRuns, checkMetadata, extractClaims, compareClaims, jevJudge
@@ -82,7 +82,7 @@ export async function checkProject(dir, opts = {}) {
   if (opts.llm !== false && !llm) notes.push(`LLM stages off: ${want.why}; static claims and template programs only`);
 
   // ---- stage 1 install, 6 normalize, 8a rules: exactly the install-only check -------------------------------
-  progress('stage 1  installing the whole tree in the sandbox (offline, install scripts traced)');
+  progress('stage 1  installing the whole tree in the sandbox (offline, install scripts traced)', { step: 'install' });
   let t = Date.now();
   const install = await deps.installPackage({ source: { kind: 'project', dir } });
   const workDir = dirname(install.installDir);
@@ -136,7 +136,7 @@ export async function checkProject(dir, opts = {}) {
   const id = (p) => `${p.name}@${p.version}`;
 
   // ---- stage 2 metadata: every package, no execution ----------------------------------------------------
-  progress(`stage 2  metadata checks on ${pkgs.length} packages`);
+  progress(`stage 2  metadata checks on ${pkgs.length} packages`, { step: 'metadata' });
   t = Date.now();
   for (const p of pkgs) {
     try { p.metadata = deps.checkMetadata(p.manifest, { hasBindingGyp: existsSync(join(p.dir, 'binding.gyp')) }); }
@@ -148,7 +148,7 @@ export async function checkProject(dir, opts = {}) {
   // Claims are host-side reads plus model calls; the exercise runs are sandbox runs. They do not depend on each
   // other, so they overlap. Their timings are each stage's own wall time (they add up to more than the total).
   const llmClaimsFor = pkgs.filter((p) => wantsLlmClaims({ direct: p.direct, scriptRan: p.scriptsRan.length > 0 }, { llm, deep }));
-  progress(`stage 3  claims for ${pkgs.length} packages (${llmClaimsFor.length} by the model, ${pkgs.length - llmClaimsFor.length} static)`);
+  progress(`stage 3  claims for ${pkgs.length} packages (${llmClaimsFor.length} by the model, ${pkgs.length - llmClaimsFor.length} static)`, { step: 'claims' });
   const claimsStage = (async () => {
     const t3 = Date.now();
     await pool(pkgs, concurrency, async (p) => {
@@ -170,7 +170,7 @@ export async function checkProject(dir, opts = {}) {
   const exerciseStage = (async () => {
     const t4 = Date.now();
     if (!toExercise.length) { timings.exercise = 0; return; }
-    progress(`stage 4  exercising ${toExercise.length} direct dependencies (load${envVariants ? ', load with NODE_ENV=production' : ''}, template${llm ? ', model-written' : ''} programs; sandboxed, traced)`);
+    progress(`stage 4  exercising ${toExercise.length} direct dependencies (load${envVariants ? ', load with NODE_ENV=production' : ''}, template${llm ? ', model-written' : ''} programs; sandboxed, traced)`, { step: 'exercise' });
     // An InstallResult for "this dependency, inside the project's install": same scratch directory and
     // node_modules (so require() resolves exactly as in the project). The package name AND the manifest name are
     // the folder name, because that is what require() resolves and what the exercise generator checks them
@@ -202,7 +202,7 @@ export async function checkProject(dir, opts = {}) {
   // ---- stage 7 compare, per package ---------------------------------------------------------------------------
   // Each package is compared with its OWN install scripts and its own exercise runs. The exercise runs go in
   // tagged with the program that ran, so a behavior only the model-written program reached is named as such.
-  progress("stage 7  comparing each package's claims with what it did");
+  progress("stage 7  comparing each package's claims with what it did", { step: 'compare' });
   t = Date.now();
   for (const p of pkgs) {
     p.installEvidence = filterEvidence(installEvidence, ownScripts(p.scriptNames));
@@ -230,7 +230,7 @@ export async function checkProject(dir, opts = {}) {
   // Its own loop and timing, after every package has its rules and comparison. Jev reads the rules that DECIDE
   // (decisiveRules: install scripts, the load run, any MALICIOUS API run), so "agrees with the rules" means the
   // same rules combineOutcome uses, and one exercise trace: the worst run's (worstExerciseRun).
-  progress('stage 8b Jev: one learned judgment per package (advisory until it is trained on real data)');
+  progress('stage 8b Jev: one learned judgment per package (advisory until it is trained on real data)', { step: 'judge' });
   t = Date.now();
   for (const p of pkgs) {
     try {

@@ -19,7 +19,7 @@ async function go(argv, { rep = report(), throws, decide = () => ({ use: true })
   const seen = {};
   const checkProject = async (dir, opts) => {
     seen.dir = dir; seen.opts = opts;
-    opts.progress?.('stage 1  installing');
+    opts.progress?.('stage 1  installing', { step: 'install' });
     for (const [p, r] of live) opts.onRun?.(p, r);
     if (throws) throw throws;
     return rep;
@@ -51,15 +51,25 @@ test('the directory defaults to the current one and is made absolute', async () 
 test('human mode: the directory, the LLM line, stage progress, then the report', async () => {
   const d = await go(['check', '/proj']);
   assert.match(d.lines[0], /^TASTER check: \/proj$/);
-  assert.match(d.lines[1], /^LLM stages: ON \(claude-haiku-5-5\)/);
-  assert.ok(d.lines.includes('stage 1  installing'));
-  assert.match(d.text, /RESULT: PASS/);
-  assert.ok(d.lines.indexOf('stage 1  installing') < d.lines.findIndex((l) => l.startsWith('RESULT')));
+  assert.match(d.lines[1], /^Running your dependencies in a sandbox with no network/);
+  assert.match(d.lines[2], /^Model: ON \(claude-haiku-5-5\)/);
+  assert.ok(d.lines.includes('[1/6] Installing the dependency tree in the sandbox (no network)'), 'a step line, not the raw stage line');
+  assert.ok(!d.lines.includes('stage 1  installing'));
+  assert.match(d.text, /^VERDICT +PASS/m);
+  assert.match(d.lines[d.lines.length - 1], /^VERDICT +PASS/, 'the verdict is the last line');
+  assert.ok(d.lines.indexOf('[1/6] Installing the dependency tree in the sandbox (no network)') < d.lines.findIndex((l) => l.startsWith('Checked ')));
+  // -v: the raw stage line and the long LLM line, and the same verdict block at the end.
+  const v = await go(['check', '/proj', '-v']);
+  assert.match(v.lines[1], /^LLM stages: ON \(claude-haiku-5-5\)/);
+  assert.ok(v.lines.includes('stage 1  installing'));
+  assert.ok(!v.lines.some((l) => l.startsWith('[1/')));
+  assert.match(v.lines[v.lines.length - 1], /^VERDICT +PASS/);
 });
 
 test('the LLM line says why it is off: --no-llm, or what the policy says (no key, TASTER_NO_LLM)', async () => {
-  assert.match((await go(['check', '--no-llm'])).text, /LLM stages: off \(--no-llm\)/);
-  assert.match((await go(['check'], { decide: () => ({ use: false, why: 'no API key' }) })).text, /LLM stages: off \(no API key\)/);
+  assert.match((await go(['check', '--no-llm'])).text, /^Model: off \(--no-llm\)\. Nothing is sent anywhere\./m);
+  assert.match((await go(['check'], { decide: () => ({ use: false, why: 'no API key' }) })).text, /^Model: off \(no API key\)\. Nothing is sent anywhere\./m);
+  assert.match((await go(['check', '-v', '--no-llm'])).text, /LLM stages: off \(--no-llm\)/);
   assert.doesNotMatch((await go(['check', '--no-llm'], { decide: () => { throw new Error('asked the policy though --no-llm'); } })).text, /asked the policy/);
 });
 
@@ -103,7 +113,9 @@ test('-v never changes the outcome or the exit code', async () => {
 });
 
 test('--fast reaches the report text: the limit line says only the install was checked', async () => {
-  assert.match((await go(['check', '--fast'])).text, /limit: --fast checks what runs at INSTALL time only/);
+  assert.match((await go(['check', '--fast', '-v'])).text, /limit: --fast checks what runs at INSTALL time only/);
+  assert.match((await go(['check', '--fast'])).text, /^Not checked: anything that only happens when the code is loaded or called \(--fast\)/m);
+  assert.match((await go(['check', '--fast'])).lines.join('\n'), /\[1\/5\] Installing/);
 });
 
 test('warnings about flags that do nothing are printed in human mode, not in --json', async () => {
@@ -115,7 +127,7 @@ test('warnings about flags that do nothing are printed in human mode, not in --j
 test('a pipeline that throws is FAILED, with the message escaped (human) or as JSON', async () => {
   const human = await go(['check'], { throws: new Error(`no package.json in ${ESC}dir\nnext`) });
   assert.equal(human.code, 3);
-  assert.match(human.text, /RESULT: FAILED {2}could not prepare the check: no package\.json in \\x1b\[2Jdir\\x0anext/);
+  assert.match(human.text, /VERDICT {2}FAILED {3}could not prepare the check: no package\.json in \\x1b\[2Jdir\\x0anext/);
   for (const l of human.lines) assert.match(l, /^[\x20-\x7e]*$/);
   const json = await go(['check', '--json'], { throws: new Error(`bad ${ESC}\u202e`) });
   assert.equal(json.code, 3);
@@ -147,12 +159,12 @@ test('no arguments or --help print the usage and exit 0, without running anythin
   }
 });
 
-test('colour: off by default in tests; with color on, only the RESULT line is coloured, and the text is the same otherwise', async () => {
+test('colour: off by default in tests; with color on, only the VERDICT line is coloured, and the text is the same otherwise', async () => {
   const plain = await go(['check'], { rep: report({ outcome: 'BLOCKED' }) });
   const col = await go(['check'], { rep: report({ outcome: 'BLOCKED' }), color: true });
   assert.ok(!/\x1b/.test(plain.text));
-  const result = col.lines.find((l) => l.includes('RESULT: BLOCKED'));
-  assert.match(result, /^\x1b\[1;31mRESULT: BLOCKED.*\x1b\[0m$/);
+  const result = col.lines.find((l) => /VERDICT +BLOCKED/.test(l));
+  assert.match(result, /^\x1b\[1;31mVERDICT +BLOCKED.*\x1b\[0m$/);
   assert.equal(col.text.replace(/\x1b\[[0-9;]*m/g, ''), plain.text);
 });
 
@@ -162,5 +174,6 @@ test('--json carries each package\'s Jev result in full, advisory flag and notes
   rep.packages[0].jev = jev;
   const j = JSON.parse((await go(['check', '--json'], { rep })).text);
   assert.deepEqual(j.packageReports[0].jev, jev);
-  assert.match((await go(['check'], { rep })).text, /CLAIMS\/CMP +JEV\n.*ALLOW~/);
+  assert.match((await go(['check', '-v'], { rep })).text, /CLAIMS\/CMP +JEV\n.*ALLOW~/);
+  assert.match((await go(['check'], { rep })).text, /^JEV +ALLOW~ +learned judge, advisory/m);
 });
