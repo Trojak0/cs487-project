@@ -216,3 +216,20 @@ test('contract: a run record has exactly the documented fields (RUN_SHAPE), for 
   const { runs: failed } = await exerciseRuns(fakeInstall(), { sandbox: fakeSandbox([null]) });
   assert.deepEqual(Object.keys(failed[0]).sort(), [...RUN_SHAPE.top].sort());
 });
+
+test('onRun: called once per run, in order, as each run finishes (for live progress); a throwing callback changes nothing', async () => {
+  const seen = [];
+  const sb = fakeSandbox([TRACE_OK, TRACE_ATTACK, TRACE_OK]);
+  const { runs } = await exerciseRuns(fakeInstall(), { sandbox: sb, envVariants: [{ NODE_ENV: 'production' }], onRun: (r) => seen.push(`${r.kind}:${r.verdict?.verdict}`) });
+  assert.deepEqual(seen, ['load:SAFE', 'load:MALICIOUS', 'api:SAFE']);
+  assert.equal(runs.length, 3);
+  const quiet = await exerciseRuns(fakeInstall(), { sandbox: fakeSandbox([TRACE_OK, TRACE_ATTACK]), onRun: () => { throw new Error('display bug'); } });
+  const plain = await exerciseRuns(fakeInstall(), { sandbox: fakeSandbox([TRACE_OK, TRACE_ATTACK]) });
+  assert.deepEqual(quiet.runs.map((r) => r.verdict.verdict), plain.runs.map((r) => r.verdict.verdict));
+});
+
+test('onRun: also sees the run that left no evidence', async () => {
+  const seen = [];
+  await exerciseRuns(fakeInstall(), { sandbox: fakeSandbox([null]), onRun: (r) => seen.push(r.verdict) });
+  assert.deepEqual(seen, [null]);
+});

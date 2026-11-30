@@ -45,12 +45,13 @@ export function loadOnlyProgram(name) {
  * @param {Array<Record<string,string>>} [opts.envVariants]  one extra load run per entry
  * @param {boolean} [opts.llm]            run a model-written program too. Default false.
  * @param {boolean} [opts.alwaysRunModel] run it even when an earlier run is already MALICIOUS
+ * @param {(run: RunRecord) => void} [opts.onRun]  called as each run finishes (live progress); its errors are ignored
  * @param {any} [opts.client] @param {string} [opts.model] @param {string} [opts.ledger] @param {() => boolean} [opts.available]
  * @returns {Promise<{ runs: RunRecord[], modelReply: object|null, notes: string[] }>}
  *   notes say why runs that could have happened did not (never silently).
  */
 export async function exerciseRuns(installResult, opts = {}) {
-  const { llm, alwaysRunModel, envVariants = [], client, model, ledger, available, ...runOpts } = opts;
+  const { llm, alwaysRunModel, envVariants = [], client, model, ledger, available, onRun, ...runOpts } = opts;
   delete runOpts.program; // this function decides which program runs
   delete runOpts.env;     // and which environment each run gets
   const name = installResult.package.name;
@@ -68,6 +69,8 @@ export async function exerciseRuns(installResult, opts = {}) {
       error: result.error ?? (verdict ? (outcome.ok ? null : outcome.reason) : outcome.reason),
       notes: program.notes ?? [] };
     runs.push(run);
+    // A display hook (live -v lines). Whatever it does, it must not change a security result.
+    try { onRun?.(run); } catch { /* ignored on purpose */ }
     return run;
   };
 
