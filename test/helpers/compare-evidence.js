@@ -50,3 +50,14 @@ export function exerciseEvidence(lines, pkg = 'demo') {
     source: 'exercise', workDir: '/w', installDir: '/w/install', defaultOrigin: `exercise:${pkg}`,
   });
 }
+
+// ---- claims builders -------------------------------------------------------------------------------------------
+let ids = 0;
+/** One Claims statement to the contract in src/claims/types.js. basis defaults to 'documented' (the package's own words). */
+export const stmt = (category, polarity, when, text, hints = {}, basis = 'documented') => ({
+  id: `c${++ids}`, category, polarity, when, text, hints, source: { file: 'README.md' }, basis,
+});
+export const claimsOf = (statements, extra = {}) => ({
+  package: { name: 'demo', version: '1.0.0' }, declared: { postinstall: 'node postinstall.js' }, purpose: 'a demo',
+  statements, extractor: 'static', model: null, filesRead: ['package.json', 'README.md'], injectionSignals: [], notes: [], ...extra,
+});
