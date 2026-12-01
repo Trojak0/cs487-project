@@ -14,6 +14,8 @@ Projects to run `taster check` on. `mandelbrot` is a real project with real depe
 | [`mandelbrot-env-gated`](mandelbrot-env-gated/) | `taster check examples/mandelbrot-env-gated` | **PASS** | a payload that only fires in production |
 |  | `taster check examples/mandelbrot-env-gated --env-variants` | **BLOCKED** |  |
 | [`mandelbrot-transitive`](mandelbrot-transitive/) | `taster check examples/mandelbrot-transitive` | **BLOCKED** | a clean-looking package with a hostile dependency |
+| [`mandelbrot-model-only`](mandelbrot-model-only/) | `taster check examples/mandelbrot-model-only --no-llm` | **PASS** | an attack only the model-written test program reaches |
+|  | `taster check examples/mandelbrot-model-only` | **BLOCKED** |  |
 | [`codegen-demo`](codegen-demo/) | `taster check examples/codegen-demo` | **PASS** | the smallest project: one clean dependency |
 |  | `taster check examples/codegen-demo -v` | **PASS** |  |
 
