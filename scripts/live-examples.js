@@ -22,7 +22,11 @@ const EXIT = { PASS: 0, BLOCKED: 1, REVIEW: 2, FAILED: 3 };
 const rows = [];
 for (const s of SPEC) {
   for (const r of s.runs) {
-    const args = [CLI, 'check', join(REPO, 'examples', s.dir), ...(withModel ? [] : ['--no-llm']), ...r.flags];
+    // A run that needs the model is skipped (and said so) without --with-model, never run with the model off:
+    // its prediction would fail for the wrong reason.
+    if (r.model && !withModel) { console.log(`SKIP   ${s.dir} (needs the model: npm run live:examples -- --with-model)`); continue; }
+    const noLlm = !withModel && !r.flags.includes('--no-llm') ? ['--no-llm'] : [];
+    const args = [CLI, 'check', join(REPO, 'examples', s.dir), ...noLlm, ...r.flags];
     const t0 = Date.now();
     const p = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 600_000 });
     const got = Object.entries(EXIT).find(([, code]) => code === p.status)?.[0] ?? `exit ${p.status}`;
