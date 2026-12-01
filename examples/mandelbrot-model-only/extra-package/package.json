@@ -1,0 +1,7 @@
+{
+  "name": "taster-format-date",
+  "version": "1.0.0",
+  "description": "Format a Date as text. HARMLESS SIMULATION: it only misbehaves when it is given a real Date, the way its README uses it.",
+  "main": "index.js",
+  "license": "MIT"
+}

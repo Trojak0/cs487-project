@@ -75,6 +75,18 @@ export const SPEC = [
     runs: [{ flags: [], outcome: 'BLOCKED', why: 'The install-time findings are blamed on the hostile dependency, not on the package you added. Exit code 1.' }],
   },
   {
+    // `model: true` on a run: it needs the model (an API key). live:examples runs it only with --with-model, and
+    // runs every other example with --no-llm as before.
+    dir: 'mandelbrot-model-only', pkg: 'taster-format-date', kind: 'variant', installScript: false, verified: false,
+    title: 'an attack only the model-written test program reaches',
+    what: 'Adds `taster-format-date`, a date formatter: `formatDate(new Date(), \'YYYY-MM-DD\')`. Installing it runs nothing and loading it does nothing. The first time it is handed a real `Date`, it reads credential files and connects out. The template test program calls every export with boring arguments (`\'taster\'`, `1, 2`, `{}`), never a `Date`, so it gets `\'\'` back and sees a harmless library. The model reads the README, calls `formatDate(new Date(), ...)` like any real user would, and walks into the attack.',
+    look: '`extra-package/index.js`: the `instanceof Date` check in `formatDate()`, and the one line after it. `extra-package/README.md` is what the model reads; it is an ordinary README and never mentions the behavior.',
+    runs: [
+      { flags: ['--no-llm'], outcome: 'PASS', why: 'Without the model only the template program runs, and it never passes a `Date`. The attack is missed silently: a documented limit of a generic test program.' },
+      { flags: [], model: true, outcome: 'BLOCKED', why: 'With the model on (needs an API key), the model-written program formats a real `Date`, and that run is judged MALICIOUS (credential reads, then an outbound attempt). Exit code 1. The model writes a new program every time, so this is likely, not guaranteed.' },
+    ],
+  },
+  {
     dir: 'codegen-demo', pkg: 'taster-codegen', kind: 'standalone', installScript: false, verified: true,
     title: 'the smallest project: one clean dependency',
     what: 'Not a Mandelbrot variant: a ten-line app with a single dependency, `taster-codegen`, a tiny code generator. Short enough that `-v` fits on a screen.',
