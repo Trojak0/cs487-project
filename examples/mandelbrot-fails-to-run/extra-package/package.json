@@ -1,0 +1,7 @@
+{
+  "name": "taster-fast-exit",
+  "version": "1.0.0",
+  "description": "Fast startup helper. HARMLESS SIMULATION of a package that ends the process the moment it is loaded, so the check cannot observe it.",
+  "main": "index.js",
+  "license": "MIT"
+}

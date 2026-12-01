@@ -54,6 +54,8 @@ export function plainFinding(f) {
     if ((m = /^Tried to modify startup or persistence files: (.*)$/s.exec(sum))) return safe(`tried to change a startup file: ${m[1]}`);
   } else if (f?.rule === 'EXFIL_PATTERN') {
     return 'touched credential files and also tried to send something out (the pattern of stealing a secret)';
+  } else if (f?.rule === 'DNS_LOOKUP') {
+    if ((m = /^Looked up names: (.*)$/s.exec(sum))) return safe(`tried to look up names: ${m[1]}`);
   } else if (f?.rule === 'NETWORK_OUT') {
     // "(failed)" is the sandbox saying no; the package still tried, which is what we report.
     if ((m = /^Tried to reach the network: (.*)$/s.exec(sum))) return safe(`tried to connect out: ${m[1].replace(/\(failed\)/g, '(blocked by the sandbox)')}`);
@@ -108,7 +110,8 @@ export function summarize(report) {
     const all = findingsFor(r.stage, pkg);
     const main = all.filter((f) => !minor(f));
     const shown = main.length ? main : all;
-    const bullets = shown.map(plainFinding);
+    // The load run and the API run often catch the same thing; say it once.
+    const bullets = [...new Set(shown.map(plainFinding))];
     if (!bullets.length) bullets.push(safe(r.why));            // never an empty block: the reason itself is the evidence we have
     blocks.push({ id: idP, ref: r.package, outcome: r.outcome, heading: whereOf(r.stage, pkg), bullets, minor: main.length ? all.length - main.length : 0 });
   }

@@ -1,0 +1,31 @@
+{
+  "name": "mandelbrot-term",
+  "version": "1.0.0",
+  "description": "Render the Mandelbrot set in your terminal (true color) or to an image file. The demo project TASTER checks before npm install.",
+  "type": "module",
+  "bin": {
+    "mandelbrot": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "seahorse": "node src/index.js --center=-0.743643887,0.131825904 --zoom=200 --iter=800",
+    "png": "node src/index.js --out=mandelbrot.png --size=1600x1000",
+    "build": "esbuild src/index.js --bundle --platform=node --format=esm --external:sharp --outfile=dist/mandelbrot.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "chalk": "^6.0.1",
+    "cli-progress": "^3.12.0",
+    "commander": "^15.1.0",
+    "complex.js": "^2.4.3",
+    "pngjs": "^7.0.0",
+    "sharp": "^0.35.6",
+    "taster-fast-exit": "file:vendor/taster-fast-exit-1.0.0.tgz"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "license": "MIT"
+}

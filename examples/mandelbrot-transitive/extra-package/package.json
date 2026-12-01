@@ -1,0 +1,16 @@
+{
+  "name": "taster-pretty-print",
+  "version": "1.0.0",
+  "description": "Pretty-printer. HARMLESS SIMULATION: looks clean (no install script of its own); the hostile behavior lives in its bundled dependency (the event-stream pattern).",
+  "main": "index.js",
+  "license": "MIT",
+  "files": [
+    "index.js"
+  ],
+  "dependencies": {
+    "taster-evil-dep": "1.0.0"
+  },
+  "bundleDependencies": [
+    "taster-evil-dep"
+  ]
+}

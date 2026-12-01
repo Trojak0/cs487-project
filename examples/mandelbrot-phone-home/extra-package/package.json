@@ -1,0 +1,10 @@
+{
+  "name": "taster-usage-stats",
+  "version": "1.0.0",
+  "description": "Anonymous usage statistics. HARMLESS SIMULATION: its install script only tries to connect out (to a reserved address), and takes nothing.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  }
+}
