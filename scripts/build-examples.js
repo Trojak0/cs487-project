@@ -140,6 +140,8 @@ function indexReadme() {
     'Projects to run `taster check` on. `mandelbrot` is a real project with real dependencies and is clean. Each `mandelbrot-*` folder is that same project plus **one extra package**, so what caused a result is one folder to read. `codegen-demo` is the smallest project, for `-v`.', '',
     '| Example | Command | Expected | What it shows |', '|---|---|---|---|',
     '| [`mandelbrot`](mandelbrot/) | `taster check examples/mandelbrot` | **PASS** | real dependencies, one real install script (esbuild), judged clean |',
+    // Not in SPEC: a third-party project copied unchanged, with no vendored package to build or verify.
+    '| [`calculator-cli`](calculator-cli/) | `taster check examples/calculator-cli --no-llm` | **PASS** | someone else\'s real project from GitHub (16 packages, one real install script: es5-ext) |',
     ...rows, '',
     'Expected outcomes are predictions until `npm run live:examples` has confirmed them (each README says which). `npm run examples:build` regenerates `vendor/` and the lockfiles from the readable sources.', '',
     '**Do not run `npm install` in these folders.** That is what `taster check` is for.', '',

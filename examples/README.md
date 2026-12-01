@@ -5,6 +5,7 @@ Projects to run `taster check` on. `mandelbrot` is a real project with real depe
 | Example | Command | Expected | What it shows |
 |---|---|---|---|
 | [`mandelbrot`](mandelbrot/) | `taster check examples/mandelbrot` | **PASS** | real dependencies, one real install script (esbuild), judged clean |
+| [`calculator-cli`](calculator-cli/) | `taster check examples/calculator-cli --no-llm` | **PASS** | someone else's real project from GitHub (16 packages, one real install script: es5-ext) |
 | [`mandelbrot-ssh-thief`](mandelbrot-ssh-thief/) | `taster check examples/mandelbrot-ssh-thief` | **BLOCKED** | a color helper whose install script goes for credentials |
 | [`mandelbrot-typosquat`](mandelbrot-typosquat/) | `taster check examples/mandelbrot-typosquat` | **REVIEW** | a package whose NAME is the problem |
 | [`mandelbrot-phone-home`](mandelbrot-phone-home/) | `taster check examples/mandelbrot-phone-home` | **REVIEW** | an install script that only phones home |
