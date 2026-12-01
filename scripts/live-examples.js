@@ -2,7 +2,7 @@
 // sandbox (the VM). Each run's expected outcome is the prediction in scripts/build-examples.js (SPEC), written
 // before the first run. The report lists the prediction beside what happened, with the full output.
 //   npm run live:examples                 no model, no API key, free, repeatable
-//   npm run live:examples -- --with-model the same runs with the model ON (needs a key; a few cents)
+//   npm run live:examples -- --with-model the same runs with the model ON (needs a key; a few cents); writes examples-model.md
 // Flip `verified: true` in SPEC (and run `npm run examples:build`) only for examples whose predictions all held.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -13,8 +13,9 @@ import { SPEC } from './build-examples.js';
 
 const REPO = fileURLToPath(new URL('../', import.meta.url));
 const CLI = join(REPO, 'src', 'cli', 'taster.js');
-const OUT = join(REPO, 'docs', 'live-runs', 'examples.md');
 const withModel = process.argv.includes('--with-model');
+// The model run gets its own file: it must never overwrite the committed no-model results the READMEs point at.
+const OUT = join(REPO, 'docs', 'live-runs', withModel ? 'examples-model.md' : 'examples.md');
 if (withModel && !llmAvailable()) { console.error('--with-model needs ANTHROPIC_API_KEY (environment or .env)'); process.exit(2); }
 
 const EXIT = { PASS: 0, BLOCKED: 1, REVIEW: 2, FAILED: 3 };
